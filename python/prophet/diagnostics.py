@@ -57,6 +57,23 @@ if TYPE_CHECKING:
 logger: logging.Logger = logging.getLogger('prophet')
 
 
+def _parse_timedelta(value: str | pd.Timedelta) -> pd.Timedelta:
+    """Parse a duration, naming the valid units when one is unrecognized.
+
+    pd.Timedelta's own error (e.g. "invalid unit abbreviation: months")
+    does not say which units are accepted, so append them and keep the
+    original error as the cause.
+    """
+    try:
+        return pd.Timedelta(value)
+    except ValueError as error:
+        if 'unit' not in str(error):
+            raise
+        raise ValueError(
+            f'{error}. Valid units are: W, D, h, min, s, ms, us, ns.'
+        ) from error
+
+
 def generate_cutoffs(
     df: pd.DataFrame,
     horizon: pd.Timedelta,
@@ -175,7 +192,7 @@ def cross_validation(
         raise Exception('Model has not been fit. Fitting the model provides contextual parameters for cross validation.')
 
     df = model.history.copy().reset_index(drop=True)
-    horizon = pd.Timedelta(horizon)
+    horizon = _parse_timedelta(horizon)
     predict_columns = ['ds', 'yhat']
 
     if model.uncertainty_samples:
@@ -194,12 +211,12 @@ def cross_validation(
 
     if cutoffs is None:
         # Set period
-        period = 0.5 * horizon if period is None else pd.Timedelta(period)
+        period = 0.5 * horizon if period is None else _parse_timedelta(period)
 
         # Set initial
         initial = (
             max(3 * horizon, seasonality_dt) if initial is None
-            else pd.Timedelta(initial)
+            else _parse_timedelta(initial)
         )
 
         # Compute Cutoffs
