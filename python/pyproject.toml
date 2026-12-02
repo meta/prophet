@@ -57,8 +57,8 @@ parallel = [
 ]
 
 [project.urls]
-Homepage = "https://facebook.github.io/prophet/"
-Documentation = "https://facebook.github.io/prophet/"
+Homepage = "https://meta.github.io/prophet/"
+Documentation = "https://meta.github.io/prophet/"
 Repository = "https://github.com/facebook/prophet"
 
 [tool.pytest.ini_options]

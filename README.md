@@ -29,11 +29,11 @@ Prophet is [open source software](https://code.facebook.com/projects/) released 
 
 ## Important links
 
-- Homepage: https://facebook.github.io/prophet/
-- HTML documentation: https://facebook.github.io/prophet/docs/quick_start.html
+- Homepage: https://meta.github.io/prophet/
+- HTML documentation: https://meta.github.io/prophet/docs/quick_start.html
 - Issue tracker: https://github.com/facebook/prophet/issues
 - Source code repository: https://github.com/facebook/prophet
-- Contributing: https://facebook.github.io/prophet/docs/contributing.html
+- Contributing: https://meta.github.io/prophet/docs/contributing.html
 - Prophet R package: https://cran.r-project.org/package=prophet
 - Prophet Python package: https://pypi.python.org/pypi/prophet/
 - Release blogpost: https://research.facebook.com/blog/2017/2/prophet-forecasting-at-scale/
@@ -50,7 +50,7 @@ Prophet is a [CRAN package](https://cran.r-project.org/package=prophet) so you c
 install.packages('prophet')
 ```
 
-After installation, you can [get started!](https://facebook.github.io/prophet/docs/quick_start.html#r-api)
+After installation, you can [get started!](https://meta.github.io/prophet/docs/quick_start.html#r-api)
 
 ## Installation in R - Latest release
 
@@ -96,7 +96,7 @@ python -m pip install prophet
 * As of v1.0, the package name on PyPI is "prophet"; prior to v1.0 it was "fbprophet".
 * As of v1.1, the minimum supported Python version is 3.7.
 
-After installation, you can [get started!](https://facebook.github.io/prophet/docs/quick_start.html#python-api)
+After installation, you can [get started!](https://meta.github.io/prophet/docs/quick_start.html#python-api)
 
 ### Anaconda
 
