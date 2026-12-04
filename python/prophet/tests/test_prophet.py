@@ -1138,6 +1138,22 @@ class TestProphetRegressors:
         assert fcst.shape[0] == 5
         assert any(call == "extra" for call in calls)
 
+    def test_regressor_predictor_with_unsorted_dates(self, backend):
+        df = self._make_regressor_df()
+        m = Prophet(uncertainty_samples=50, stan_backend=backend)
+        m.add_regressor("reg", regressor_predictor=True)
+        m.fit(df.iloc[:70])
+        future = df.iloc[60:][["ds"]]  # last 10 history dates and 20 future dates
+        np.random.seed(0)
+        fcst = m.predict(future)
+        np.random.seed(0)
+        fcst_shuffled = m.predict(future.sample(frac=1, random_state=0))
+        pd.testing.assert_frame_equal(fcst_shuffled, fcst)
+        # A ds index next to the ds column is still accepted.
+        np.random.seed(0)
+        fcst_ds_index = m.predict(future.set_index("ds", drop=False))
+        pd.testing.assert_frame_equal(fcst_ds_index, fcst)
+
 
 class TestProphetWarmStart:
     def test_fit_warm_start(self, daily_univariate_ts, backend):
