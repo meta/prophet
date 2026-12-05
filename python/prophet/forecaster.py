@@ -805,6 +805,13 @@ class Prophet:
             {} if n_samples else None
         )
         last_history_date = self.history['ds'].max() if self.history is not None else None
+        if any(props.get('predictor') is not None for props in self.extra_regressors.values()):
+            # The regressor models return their forecasts and samples sorted by
+            # ds, so sort the rows the same way (as setup_dataframe does later)
+            # to keep each forecast on the row for its own date.
+            if df.index.name == 'ds':
+                df.index.name = None
+            df = df.sort_values('ds', kind='mergesort').reset_index(drop=True)
         for name, props in self.extra_regressors.items():
             predictor = props.get('predictor')
             if props.get('predictor_spec') is None or predictor is None:
