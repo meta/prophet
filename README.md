@@ -146,6 +146,33 @@ Maven Central artifacts:
 
 See [Release Notes](https://github.com/facebook/prophet/releases).
 
+### Version 1.6.0 (2026.12.05)
+
+#### Python
+
+- `changepoint_range` can now be a `(start, end)` tuple of dates to place potential changepoints within an explicit window.
+- Supported cmdstanpy 2.0 and raised the minimum cmdstanpy version to 1.3.2, so Windows source builds no longer fetch a retired Rtools URL.
+- Fixed Prophet initialization failing on Windows in UTF-8 mode.
+- Capped the automatic yearly seasonality Fourier order at what the data's sampling rate supports.
+- Fixed `make_future_dataframe` returning 1970 dates when `ds` is an integer column, and rejected a negative `periods`.
+- Fixed `Prophet` modifying the `holidays` dataframe passed by the caller, and rejected NaN holiday windows instead of silently dropping the range.
+- Fixed copying a model for cross-validation dropping its `scaling` option and `fit_kwargs`.
+- Fixed `cross_validation` looping forever on a non-positive `period`.
+- Fixed `performance_metrics` with a small negative `rolling_window` collapsing to aggregated metrics instead of keeping per-forecast errors.
+- Fixed serialized models with fitted regressor predictors failing to predict after deserialization, and regressor predictor forecasts being misaligned for unsorted input.
+- Fixed `plot_plotly` raising `ValueError` on every call, and `seasonality_plot_df` for logistic models with minmax scaling.
+- Fixed `sanitize_custom_inits` rejecting partial and list-valued init dicts.
+- Updated cibuildwheel to 4.3.5.
+
+#### R
+
+- Fixed `dyplot.prophet` column selection with current dplyr.
+- Fixed `plot_cross_validation_metric` failing to plot coverage by converting metrics to numeric before plotting.
+
+#### Docs
+
+- Moved documentation URLs from facebook.github.io to meta.github.io.
+
 ### Version 1.5.0 (2026.10.05)
 
 #### Python
