@@ -112,6 +112,22 @@ class TestPerformanceMetrics:
         assert res is not None
         assert 'horizon' in res.columns
 
+    @pytest.mark.parametrize(("rolling_window", "expected_mae"), [
+        (-0.1, [1.0, 3.0]),
+        (0, [2.0]),
+    ])
+    def test_same_horizon_with_small_window(self, rolling_window, expected_mae):
+        cutoff = pd.date_range("2020-01-01", periods=2)
+        df = pd.DataFrame({
+            "cutoff": cutoff,
+            "ds": cutoff + pd.Timedelta(days=1),
+            "y": [10.0, 10.0],
+            "yhat": [9.0, 7.0],
+        })
+        res = metrics.performance_metrics(df, metrics=["mae"], rolling_window=rolling_window)
+        assert res is not None
+        np.testing.assert_array_equal(np.sort(res["mae"]), expected_mae)
+
     def test_all_metrics(self):
         df = self._make_cv_df()
         res = metrics.performance_metrics(df, rolling_window=-1)
