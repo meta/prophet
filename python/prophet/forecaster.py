@@ -2158,7 +2158,10 @@ class Prophet:
         prev_time = np.arange(0, 1 + single_diff, single_diff)
         idxs = []
         for changepoint in changepoints_t:
-            idxs.append(np.where(prev_time > changepoint)[0][0])
+            matches = np.where(prev_time > changepoint)[0]
+            # When a changepoint falls on t=1.0 and np.arange stops at 1.0,
+            # place its delta at the final historical step.
+            idxs.append(int(matches[0]) if len(matches) > 0 else len(prev_time) - 1)
         prev_deltas = np.zeros(len(prev_time))
         prev_deltas[idxs] = deltas
         prev_deltas = np.repeat(prev_deltas.reshape(1, -1), n_row, axis=0)
