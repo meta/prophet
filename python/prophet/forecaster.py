@@ -640,7 +640,7 @@ class Prophet:
             )
             all_holidays = pd.concat((all_holidays, country_holidays_df),
                                      sort=False)
-            all_holidays.reset_index(drop=True, inplace=True)
+            all_holidays = all_holidays.reset_index(drop=True)
         # Drop future holidays not previously seen in training data
         if self.train_holiday_names is not None:
             # Remove holiday names didn't show up in fit
@@ -659,7 +659,7 @@ class Prophet:
             })
             all_holidays = pd.concat((all_holidays, holidays_to_add),
                                      sort=False)
-            all_holidays.reset_index(drop=True, inplace=True)
+            all_holidays = all_holidays.reset_index(drop=True)
         return all_holidays
 
     def make_holiday_features(
@@ -1144,7 +1144,7 @@ class Prophet:
             if name not in component_cols:
                 component_cols[name] = 0
         # Remove the placeholder
-        component_cols.drop('zeros', axis=1, inplace=True, errors='ignore')
+        component_cols = component_cols.drop('zeros', axis=1, errors='ignore')
         # Validation
         if (max(component_cols['additive_terms']
             + component_cols['multiplicative_terms']) > 1):
