@@ -470,7 +470,7 @@ dyplot.prophet <- function(x, fcst, uncertainty=TRUE,
     forecastCols <- c('yhat')
   }
   # convert to xts for easier date handling by dygraph
-  dfTS <- xts::xts(df %>% dplyr::select(.dots=colsToKeep), order.by = df$ds)
+  dfTS <- xts::xts(df %>% dplyr::select(dplyr::all_of(colsToKeep)), order.by = df$ds)
 
   # base plot
   dyBase <- dygraphs::dygraph(dfTS, ...)
@@ -535,6 +535,8 @@ plot_cross_validation_metric <- function(df_cv, metric, rolling_window=0.1) {
   df_h <- performance_metrics(
     df_cv, metrics = metric, rolling_window = rolling_window
   )
+  df_none[[metric]] <- as.numeric(df_none[[metric]])
+  df_h[[metric]] <- as.numeric(df_h[[metric]])
 
   # Better plotting of difftime
   # Target ~10 ticks

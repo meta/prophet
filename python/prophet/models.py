@@ -228,12 +228,25 @@ class CmdStanPyBackend(IStanBackend):
 
         if hasattr(self, "stan_fit") and self.stan_fit is not None:
             fit_result: cmdstanpy.CmdStanMLE | cmdstanpy.CmdStanMCMC = self.stan_fit
-            to_remove = (
-                fit_result.runset.csv_files +
-                fit_result.runset.diagnostic_files +
-                fit_result.runset.stdout_files +
-                fit_result.runset.profile_files
-            )
+            to_remove = []
+
+            if hasattr(fit_result, "runset"):  # 1.x
+                to_remove = (
+                    fit_result.runset.csv_files  # type: ignore
+                    + fit_result.runset.diagnostic_files  # type: ignore
+                    + fit_result.runset.stdout_files  # type: ignore
+                    + fit_result.runset.profile_files  # type: ignore
+                )
+            else:  # 2.0
+                for attr in fit_result._FILE_ATTRS:  # type: ignore
+                    val = getattr(fit_result, attr)
+                    if val is None:
+                        continue
+                    if isinstance(val, list):
+                        to_remove.extend(val)
+                    else:
+                        to_remove.append(val)
+
             for fpath in to_remove:
                 if pathlib.Path(fpath).is_file():
                     pathlib.Path(fpath).unlink()
@@ -251,10 +264,15 @@ class CmdStanPyBackend(IStanBackend):
             except Exception:
                 sanitized[param] = default_inits[param]
         for param in ['delta', 'beta']:
-            if default_inits[param].shape == custom_inits[param].shape:
-                sanitized[param] = custom_inits[param]
-            else:
-                sanitized[param] = default_inits[param]
+            # Custom inits may name only some parameters, which cmdstanpy
+            # allows, and may arrive as lists, e.g. params loaded from JSON.
+            try:
+                value = np.asarray(custom_inits[param], dtype=float)
+                if value.shape != default_inits[param].shape:
+                    value = default_inits[param]
+            except Exception:
+                value = default_inits[param]
+            sanitized[param] = value
         return sanitized
 
     @staticmethod

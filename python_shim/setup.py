@@ -15,7 +15,7 @@ setup(
     name='fbprophet',
     version='1.0.1',
     description='Automatic Forecasting Procedure',
-    url='https://facebook.github.io/prophet/',
+    url='https://meta.github.io/prophet/',
     author='Sean J. Taylor <sjtz@pm.me>, Ben Letham <bletham@fb.com>',
     author_email='sjtz@pm.me',
     license='MIT',

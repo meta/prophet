@@ -15,6 +15,7 @@ from prophet.plot import (
     get_forecast_component_plotly_props,
     get_seasonality_plotly_props,
     plot_forecast_component,
+    plot_plotly,
     plot_seasonality,
     plot_weekly,
     plot_yearly,
@@ -136,6 +137,23 @@ class TestForecastComponentPlotData:
                     np.testing.assert_array_equal(traces[trace_name].y, data[col])
 
 
+class TestPlotPlotly:
+    def test_draws_forecast(self, model_and_forecast):
+        pytest.importorskip("plotly")
+        m, fcst = model_and_forecast
+        fig = plot_plotly(m, fcst, trend=True, changepoints=True, changepoints_threshold=0)
+        traces = {trace.name: trace for trace in fig.data if trace.name}
+        np.testing.assert_array_equal(pd.to_datetime(traces["Actual"].x), m.history["ds"])
+        np.testing.assert_array_equal(traces["Actual"].y, m.history["y"])
+        np.testing.assert_array_equal(pd.to_datetime(traces["Predicted"].x), fcst["ds"])
+        np.testing.assert_array_equal(traces["Predicted"].y, fcst["yhat"])
+        np.testing.assert_array_equal(traces["Trend"].y, fcst["trend"])
+        # With a threshold of 0, every changepoint is marked.
+        changepoint_traces = [trace for trace in fig.data if trace.mode == "markers" and not trace.name]
+        assert len(changepoint_traces) == 1
+        np.testing.assert_array_equal(pd.to_datetime(changepoint_traces[0].x), m.changepoints)
+
+
 class TestSeasonalityPlotData:
     def test_matches_seasonal_components(self, model_and_forecast):
         m, _ = model_and_forecast
@@ -201,3 +219,17 @@ class TestSeasonalityPlotData:
         traces = get_seasonality_plotly_props(m, "weekly")["traces"]
         np.testing.assert_array_equal(pd.to_datetime(traces[0].x), data["ds"])
         np.testing.assert_array_equal(traces[0].y, data["weekly"])
+
+    def test_seasonality_plot_df_logistic_minmax_without_floor(self):
+        m = Prophet(growth="logistic", scaling="minmax")
+        df = pd.DataFrame({
+            "ds": pd.date_range("2020-01-01", periods=20),
+            "y": np.linspace(100.0, 150.0, 20),
+            "cap": 200.0,
+        })
+        m.fit(df)
+        days = pd.date_range("2020-01-01", periods=7)
+        plot_df = seasonality_plot_df(m, days)
+        assert len(plot_df) == 7
+        assert (plot_df["cap"] > plot_df["floor"]).all()
+
