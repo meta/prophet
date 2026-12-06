@@ -59,8 +59,10 @@ class Prophet:
         then n_changepoints potential changepoints are selected uniformly from
         the first `changepoint_range` proportion of the history.
     changepoint_range: Proportion of history in which trend changepoints will
-        be estimated. Defaults to 0.8 for the first 80%. Not used if
-        `changepoints` is specified.
+        be estimated. Defaults to 0.8 for the first 80%. Can also be a
+        (start, end) tuple of dates, in which case changepoints are placed
+        uniformly among the history dates between start and end, inclusive.
+        Not used if `changepoints` is specified.
     yearly_seasonality: Fit yearly seasonality.
         Can be 'auto', True, False, or a number of Fourier terms to generate.
     weekly_seasonality: Fit weekly seasonality.
@@ -104,7 +106,7 @@ class Prophet:
     changepoints: pd.Series[pd.Timestamp] | None
     n_changepoints: int
     specified_changepoints: bool
-    changepoint_range: float
+    changepoint_range: float | tuple[pd.Timestamp, pd.Timestamp]
     yearly_seasonality: Literal["auto"] | int
     weekly_seasonality: Literal["auto"] | int
     daily_seasonality: Literal["auto"] | int
@@ -145,7 +147,7 @@ class Prophet:
         growth: Literal["linear", "logistic", "flat"] = "linear",
         changepoints: pd.Series | list[pd.Timestamp] | None = None,
         n_changepoints: int = 25,
-        changepoint_range: float = 0.8,
+        changepoint_range: float | tuple[Any, Any] = 0.8,
         yearly_seasonality: Literal["auto"] | int = "auto",
         weekly_seasonality: Literal["auto"] | int = "auto",
         daily_seasonality: Literal["auto"] | int = "auto",
@@ -234,14 +236,39 @@ class Prophet:
 
         logger.debug("Loaded stan backend: %s", self.stan_backend.get_type())
 
+    @staticmethod
+    def _parse_changepoint_dates(
+        date_range: tuple[Any, ...],
+    ) -> tuple[pd.Timestamp, pd.Timestamp]:
+        """Validate a (start, end) changepoint_range and convert it to Timestamps."""
+        if len(date_range) != 2:
+            raise ValueError("changepoint_range tuple must be (start, end)")
+        # pd.Timestamp reads a bare number as an epoch offset, so reject those here.
+        if any(isinstance(date, (int, float)) for date in date_range):
+            raise ValueError("changepoint_range tuple must contain dates, not numbers")
+        try:
+            start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+        except (TypeError, ValueError) as e:
+            raise ValueError("changepoint_range tuple must contain valid dates") from e
+        if start is pd.NaT or end is pd.NaT:
+            raise ValueError("changepoint_range tuple must contain valid dates")
+        if start.tz is not None or end.tz is not None:
+            raise ValueError("changepoint_range dates must not have a timezone")
+        if start >= end:
+            raise ValueError("changepoint_range start must be before its end")
+        return start, end
+
     def validate_inputs(self) -> None:
         """Validates the inputs to Prophet."""
         if self.growth not in ('linear', 'logistic', 'flat'):
             raise ValueError(
                 'Parameter "growth" should be "linear", "logistic" or "flat".')
-        if not isinstance(self.changepoint_range, (int, float)):
-            raise ValueError("changepoint_range must be a number in [0, 1]'")
-        if ((self.changepoint_range < 0) or (self.changepoint_range > 1)):
+        if isinstance(self.changepoint_range, tuple):
+            self.changepoint_range = self._parse_changepoint_dates(self.changepoint_range)
+        elif not isinstance(self.changepoint_range, (int, float)):
+            raise ValueError(
+                "changepoint_range must be a number in [0, 1] or a (start, end) tuple of dates")
+        elif ((self.changepoint_range < 0) or (self.changepoint_range > 1)):
             raise ValueError('Parameter "changepoint_range" must be in [0, 1]')
         if self.holidays is not None:
             if not (
@@ -505,9 +532,17 @@ class Prophet:
                     raise ValueError('Changepoints must fall within training data.')
         else:
             # Place potential changepoints evenly through first
-            # `changepoint_range` proportion of the history
+            # `changepoint_range` proportion of the history, or through the
+            # history dates inside it when it is a (start, end) tuple
             history = cast(pd.DataFrame, self.history)
-            hist_size = int(np.floor(history.shape[0] * self.changepoint_range))
+            if isinstance(self.changepoint_range, tuple):
+                start, end = self.changepoint_range
+                history = history[(history['ds'] >= start) & (history['ds'] <= end)]
+                if history.empty:
+                    raise ValueError('changepoint_range must overlap the training data.')
+                hist_size = history.shape[0]
+            else:
+                hist_size = int(np.floor(history.shape[0] * self.changepoint_range))
             if self.n_changepoints + 1 > hist_size:
                 self.n_changepoints = hist_size - 1
                 logger.info(
@@ -818,6 +853,13 @@ class Prophet:
             {} if n_samples else None
         )
         last_history_date = self.history['ds'].max() if self.history is not None else None
+        if any(props.get('predictor') is not None for props in self.extra_regressors.values()):
+            # The regressor models return their forecasts and samples sorted by
+            # ds, so sort the rows the same way (as setup_dataframe does later)
+            # to keep each forecast on the row for its own date.
+            if df.index.name == 'ds':
+                df.index.name = None
+            df = df.sort_values('ds', kind='mergesort').reset_index(drop=True)
         for name, props in self.extra_regressors.items():
             predictor = props.get('predictor')
             if props.get('predictor_spec') is None or predictor is None:
@@ -1213,8 +1255,41 @@ class Prophet:
 
         # Yearly seasonality
         yearly_disable = last - first < pd.Timedelta(days=730)
+        # A seasonality is only identifiable up to the Nyquist limit of the
+        # sampling interval. Harmonics above period / (2 * min_dt) alias onto
+        # lower ones, so their coefficients are set by the prior rather than by
+        # the data, and the fitted shape then moves a long way for a small
+        # change in the input. Weekly and daily seasonality already decline to
+        # turn on once min_dt reaches their period; yearly keeps the component
+        # and lowers the order instead, so monthly data still gets a yearly
+        # shape. An explicitly requested order is left alone.
+        default_yearly_order = 10
+        if pd.notna(min_dt) and min_dt > pd.Timedelta(0):  # pyrefly:ignore[unsupported-operation]
+            default_yearly_order = min(
+                default_yearly_order,
+                int(365.25 / (2 * (min_dt / pd.Timedelta(days=1)))),  # pyrefly:ignore[unsupported-operation]
+            )
         fourier_order = self.parse_seasonality_args(
-            'yearly', self.yearly_seasonality, yearly_disable, 10)
+            'yearly', self.yearly_seasonality, yearly_disable,
+            default_yearly_order)
+        order_was_chosen_for_us = (
+            self.yearly_seasonality == 'auto' or self.yearly_seasonality is True
+        )
+        if default_yearly_order < 10 and order_was_chosen_for_us:
+            logger.info(
+                'Yearly seasonality {outcome} by the {spacing} spacing between '
+                'dates in the history; harmonics above that are not '
+                'identifiable from this sampling rate. Pass '
+                'yearly_seasonality=<order> to override.'
+                .format(
+                    outcome=(
+                        'disabled' if default_yearly_order == 0
+                        else 'fourier order limited to {0}'.format(
+                            default_yearly_order)
+                    ),
+                    spacing=min_dt,
+                )
+            )
         if fourier_order > 0 and yearly_disable:
             logger.warning(
                 'Yearly seasonality is enabled with less than 730 days '
@@ -1363,7 +1438,12 @@ class Prophet:
         history = df[df['y'].notnull()].copy()
         if history.shape[0] < 2:
             raise ValueError('Dataframe has less than 2 non-NaN rows.')
-        self.history_dates = _to_datetime(pd.Series(df['ds'].unique(), name='ds')).sort_values()
+        history_dates = pd.Series(df['ds'].unique(), name='ds')
+        if history_dates.dtype == np.int64:
+            # Parse integer dates like setup_dataframe does, so that they are
+            # not read as nanoseconds since 1970.
+            history_dates = history_dates.astype(str)
+        self.history_dates = _to_datetime(history_dates).sort_values()
 
         self.history = self.setup_dataframe(history, initialize_scales=True)
         self.set_auto_seasonalities()
@@ -2224,6 +2304,8 @@ class Prophet:
         """
         if self.history_dates is None:
             raise Exception('Model has not been fit.')
+        if not isinstance(periods, (int, np.integer)) or periods < 0:
+            raise ValueError('periods must be a non-negative integer.')
         if freq is None:
             # taking the tail makes freq inference more reliable
             freq = pd.infer_freq(self.history_dates.tail(5))

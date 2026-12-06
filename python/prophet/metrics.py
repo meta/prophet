@@ -117,7 +117,10 @@ def performance_metrics(
     if len(metrics) == 0:
         return None
     w = int(rolling_window * df_m.shape[0])
-    if w >= 0:
+    if rolling_window < 0:
+        # Keep per-observation mode when int() truncates a negative fraction to zero.
+        w = min(w, -1)
+    else:
         w = max(w, 1)
         w = min(w, df_m.shape[0])
     # Compute all metrics

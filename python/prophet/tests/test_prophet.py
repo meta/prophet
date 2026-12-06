@@ -261,6 +261,9 @@ class TestProphetDataPrep:
         assert len(future) == 3
         assert np.all(future["ds"].values == correct.values)
 
+        with pytest.raises(ValueError, match='periods must be a non-negative integer'):
+            forecaster.make_future_dataframe(periods=-1)
+
     def test_make_future_dataframe_include_history(self, daily_univariate_ts, backend):
         train = daily_univariate_ts.head(468 // 2).copy()
         #cover history with NAs
@@ -271,6 +274,36 @@ class TestProphetDataPrep:
         future = forecaster.make_future_dataframe(periods=3, freq="D", include_history=True)
 
         assert len(future) == train.shape[0] + 3
+
+    def test_make_future_dataframe_integer_ds(self, daily_univariate_ts, backend):
+        # ds stored as integers like 20120521, as read from a csv of YYYYMMDD dates
+        train = daily_univariate_ts.head(468 // 2).copy()
+        train["ds"] = train["ds"].dt.strftime("%Y%m%d").astype("int64")
+        forecaster = Prophet(stan_backend=backend)
+        forecaster.fit(train)
+        # history_dates must hold the same dates that were used for fitting
+        assert forecaster.history_dates.min() == forecaster.history["ds"].min()
+        assert forecaster.history_dates.max() == forecaster.history["ds"].max()
+
+        future = forecaster.make_future_dataframe(periods=3, freq="D", include_history=False)
+        correct = pd.DatetimeIndex(["2013-04-26", "2013-04-27", "2013-04-28"])
+        assert len(future) == 3
+        assert np.all(future["ds"].values == correct.values)
+
+        future = forecaster.make_future_dataframe(periods=3, freq="D", include_history=True)
+        assert len(future) == train.shape[0] + 3
+        assert future["ds"].min() == pd.Timestamp("2012-05-18")
+        assert future["ds"].max() == pd.Timestamp("2013-04-28")
+
+    def test_make_future_dataframe_integer_year_ds(self, backend):
+        # Yearly data with ds given as integer years
+        train = pd.DataFrame({"ds": np.arange(2000, 2020, dtype="int64"), "y": np.arange(20.0)})
+        forecaster = Prophet(stan_backend=backend)
+        forecaster.fit(train)
+        future = forecaster.make_future_dataframe(periods=2, freq="YS", include_history=False)
+        correct = pd.DatetimeIndex(["2020-01-01", "2021-01-01"])
+        assert len(future) == 2
+        assert np.all(future["ds"].values == correct.values)
 
 class TestProphetTrendComponent:
     def test_invalid_growth_input(self, backend):
@@ -430,6 +463,53 @@ class TestProphetTrendComponent:
             with pytest.raises(ValueError):
                 m = Prophet(changepoint_range=out_of_range, stan_backend=backend)
 
+    def test_set_changepoint_date_range(self, daily_univariate_ts, backend):
+        train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
+        start, end = train["ds"].iloc[100], train["ds"].iloc[200]
+        m = Prophet(changepoint_range=(start, str(end)), stan_backend=backend)
+        assert m.changepoint_range == (start, end)
+        history = m.setup_dataframe(train, initialize_scales=True)
+        m.history = history
+        m.set_changepoints()
+        assert m.changepoints.shape[0] == m.n_changepoints
+        assert m.changepoints.min() > start
+        assert m.changepoints.max() == end
+
+    def test_changepoint_date_range_with_few_dates(self, daily_univariate_ts, backend):
+        train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
+        m = Prophet(
+            changepoint_range=(train["ds"].iloc[100], train["ds"].iloc[105]),
+            stan_backend=backend,
+        )
+        m.history = m.setup_dataframe(train, initialize_scales=True)
+        m.set_changepoints()
+        assert m.n_changepoints == 5
+        assert m.changepoints.shape[0] == 5
+
+    def test_changepoint_date_range_outside_history(self, daily_univariate_ts, backend):
+        train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
+        m = Prophet(changepoint_range=("2100-01-01", "2100-06-01"), stan_backend=backend)
+        m.history = m.setup_dataframe(train, initialize_scales=True)
+        with pytest.raises(ValueError, match="overlap"):
+            m.set_changepoints()
+
+    @pytest.mark.parametrize(
+        "date_range",
+        [
+            ("2020-01-01",),
+            ("2020-01-01", "2020-02-01", "2020-03-01"),
+            ("2020-02-01", "2020-01-01"),
+            ("2020-01-01", "2020-01-01"),
+            (0.1, 0.5),
+            ("not a date", "2020-01-01"),
+            (None, "2020-01-01"),
+            ("2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"),
+        ],
+    )
+    def test_invalid_changepoint_date_range(self, date_range, backend):
+        with pytest.raises(ValueError, match="changepoint_range"):
+            Prophet(changepoint_range=date_range, stan_backend=backend)
+
     def test_get_zero_changepoints(self, daily_univariate_ts, backend):
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
         m = Prophet(n_changepoints=0, stan_backend=backend)
@@ -533,6 +613,46 @@ class TestProphetSeasonalComponent:
             "mode": "additive",
             "condition_name": None,
         }
+
+    def test_auto_yearly_seasonality_order_follows_sampling_rate(self, backend):
+        """Yearly harmonics above the Nyquist limit of the spacing are not identifiable.
+
+        Monthly data carries 12 points a year, so only 6 harmonics can be
+        resolved. The default order of 10 left four of them fixed by the prior
+        rather than by the data, which is what allowed the same series shifted
+        by one year to move the 12-month forecast total by -25% (#2677).
+        Weekly and daily seasonality already decline to turn on once the
+        spacing reaches their period; yearly keeps the component instead and
+        lowers the order, so monthly data still gets a yearly shape.
+        """
+
+        def auto_order(freq, periods, yearly_seasonality="auto"):
+            m = Prophet(
+                yearly_seasonality=yearly_seasonality,
+                weekly_seasonality=False,
+                daily_seasonality=False,
+                stan_backend=backend,
+            )
+            m.history = pd.DataFrame({
+                "ds": pd.date_range("2015-01-01", periods=periods, freq=freq),
+                "y": np.arange(periods, dtype=float),
+            })
+            m.set_auto_seasonalities()
+            return m.seasonalities.get("yearly", {}).get("fourier_order", 0)
+
+        # Well below the limit, so the default order is untouched.
+        assert auto_order("h", 24 * 800) == 10
+        assert auto_order("D", 900) == 10
+        assert auto_order("W", 160) == 10
+        # Past it, the order is only what the spacing can support.
+        assert auto_order("MS", 48) == 6
+        assert auto_order("QS", 20) == 2
+        # Annual sampling resolves no harmonics at all, so it is dropped.
+        assert auto_order("YS", 8) == 0
+        # An explicit order is the caller's decision and is left alone.
+        assert auto_order("MS", 48, yearly_seasonality=10) == 10
+        # True asks for the component, not for one particular order.
+        assert auto_order("MS", 48, yearly_seasonality=True) == 6
 
     def test_yearly_seasonality_warns_on_short_history(self, caplog, backend):
         m = Prophet(
@@ -1160,6 +1280,22 @@ class TestProphetRegressors:
         fcst = m.predict(future)
         assert fcst.shape[0] == 5
         assert any(call == "extra" for call in calls)
+
+    def test_regressor_predictor_with_unsorted_dates(self, backend):
+        df = self._make_regressor_df()
+        m = Prophet(uncertainty_samples=50, stan_backend=backend)
+        m.add_regressor("reg", regressor_predictor=True)
+        m.fit(df.iloc[:70])
+        future = df.iloc[60:][["ds"]]  # last 10 history dates and 20 future dates
+        np.random.seed(0)
+        fcst = m.predict(future)
+        np.random.seed(0)
+        fcst_shuffled = m.predict(future.sample(frac=1, random_state=0))
+        pd.testing.assert_frame_equal(fcst_shuffled, fcst)
+        # A ds index next to the ds column is still accepted.
+        np.random.seed(0)
+        fcst_ds_index = m.predict(future.set_index("ds", drop=False))
+        pd.testing.assert_frame_equal(fcst_ds_index, fcst)
 
 
 class TestProphetWarmStart:
