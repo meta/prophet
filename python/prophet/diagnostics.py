@@ -91,7 +91,7 @@ def generate_cutoffs(
         if not (((df['ds'] > cutoff) & (df['ds'] <= cutoff + horizon)).any()):
             # Next cutoff point is 'last date before cutoff in data - horizon'
             if cutoff > df['ds'].min():
-                closest_date = df[df['ds'] <= cutoff].max()['ds']
+                closest_date = df.loc[df['ds'] <= cutoff, 'ds'].max()
                 cutoff = closest_date - horizon
             # else no data left, leave cutoff as is, it will be dropped.
         result.append(cutoff)
