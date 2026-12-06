@@ -387,6 +387,33 @@ class TestCrossValidation:
         with pytest.raises(ValueError, match="period must be positive"):
             diagnostics.cross_validation(m, horizon="2 days", period=period)
 
+    @pytest.mark.parametrize(
+        "extra_column",
+        [pd.Categorical(["a", "b"] * 75), ["A-7", 101] * 75],
+        ids=["unordered_categorical", "mixed_int_str"],
+    )
+    def test_generate_cutoffs_gap_with_extra_column(self, extra_column):
+        """Only ds is used to find the last date before a gap in the data.
+
+        model.history keeps every column of the frame passed to fit, so the
+        lookup must not take the max of the other columns: for a column whose
+        values cannot be compared that raises a TypeError.
+        """
+        ds = pd.date_range("2020-01-01", periods=200, freq="D")
+        # 50 days with no data, longer than the horizon
+        ds = ds[(ds < "2020-04-01") | (ds > "2020-05-20")]
+        df = pd.DataFrame({"ds": ds, "y": np.arange(len(ds), dtype=float)})
+        horizon = pd.Timedelta("14 days")
+        initial = pd.Timedelta("30 days")
+        period = pd.Timedelta("14 days")
+        expected = diagnostics.generate_cutoffs(df, horizon, initial, period)
+        # The cutoff before the gap is the last date before it minus the horizon
+        assert pd.Timestamp("2020-03-31") - horizon in expected
+
+        df["store"] = extra_column
+        cutoffs = diagnostics.generate_cutoffs(df, horizon, initial, period)
+        assert cutoffs == expected
+
     def test_cross_validation_custom_cutoffs(self, ts_short, backend):
         m = Prophet(stan_backend=backend)
         m.fit(ts_short)
