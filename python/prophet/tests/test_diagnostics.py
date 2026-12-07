@@ -387,6 +387,28 @@ class TestCrossValidation:
         with pytest.raises(ValueError, match="period must be positive"):
             diagnostics.cross_validation(m, horizon="2 days", period=period)
 
+    @pytest.mark.parametrize(
+        ("kwargs", "parameter_name"),
+        [
+            ({"horizon": "120 months"}, "horizon"),
+            ({"horizon": "2 days", "period": "120 months"}, "period"),
+            ({"horizon": "2 days", "initial": "120 months"}, "initial"),
+        ],
+    )
+    def test_cross_validation_invalid_duration_lists_valid_units(self, kwargs, parameter_name):
+        model = make_cross_validation_model()
+
+        with pytest.raises(ValueError) as exc_info:
+            diagnostics.cross_validation(model, **kwargs)
+
+        message = str(exc_info.value)
+        assert f"Invalid {parameter_name} duration '120 months'" in message
+        assert (
+            "weeks, days, hours, minutes, seconds, milliseconds, "
+            "microseconds, and nanoseconds"
+        ) in message
+        assert "months and years are not supported" in message
+
     def test_cross_validation_custom_cutoffs(self, ts_short, backend):
         m = Prophet(stan_backend=backend)
         m.fit(ts_short)

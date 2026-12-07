@@ -107,6 +107,22 @@ def generate_cutoffs(
     return list(reversed(result))
 
 
+def _to_timedelta(value: str | pd.Timedelta, parameter_name: str) -> pd.Timedelta:
+    """Convert a cross-validation duration with a clearer error for invalid units."""
+    try:
+        return pd.Timedelta(value)
+    except (TypeError, ValueError) as exc:
+        valid_units = (
+            "weeks, days, hours, minutes, seconds, milliseconds, "
+            "microseconds, and nanoseconds"
+        )
+        raise ValueError(
+            f"Invalid {parameter_name} duration {value!r}. "
+            f"Valid units are {valid_units}; calendar units such as months "
+            "and years are not supported."
+        ) from exc
+
+
 def cross_validation(
     model: Prophet,
     horizon: str | pd.Timedelta,
@@ -179,7 +195,7 @@ def cross_validation(
         raise Exception('Model has not been fit. Fitting the model provides contextual parameters for cross validation.')
 
     df = model.history.copy().reset_index(drop=True)
-    horizon = pd.Timedelta(horizon)
+    horizon = _to_timedelta(horizon, "horizon")
     predict_columns = ['ds', 'yhat']
 
     if model.uncertainty_samples:
@@ -198,12 +214,12 @@ def cross_validation(
 
     if cutoffs is None:
         # Set period
-        period = 0.5 * horizon if period is None else pd.Timedelta(period)
+        period = 0.5 * horizon if period is None else _to_timedelta(period, "period")
 
         # Set initial
         initial = (
             max(3 * horizon, seasonality_dt) if initial is None
-            else pd.Timedelta(initial)
+            else _to_timedelta(initial, "initial")
         )
 
         # Compute Cutoffs
