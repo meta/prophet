@@ -206,7 +206,7 @@ class TestProphetDataPrep:
         """Test case where 'ds' exists as an index name and column. Prophet should use the column."""
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
         train.index = pd.to_datetime(["1970-01-01" for _ in range(train.shape[0])])
-        train.index.rename("ds", inplace=True)
+        train.index = train.index.rename("ds")
         m = Prophet(stan_backend=backend)
         m.fit(train)
         assert np.all(m.history["ds"].values == train["ds"].values)

@@ -110,7 +110,7 @@ def performance_metrics(
         df_m['horizon'] = df_m['ds'].dt.to_period('M').astype(int) - df_m['cutoff'].dt.to_period('M').astype(int)
     else:
         df_m['horizon'] = df_m['ds'] - df_m['cutoff']
-    df_m.sort_values('horizon', inplace=True)
+    df_m = df_m.sort_values('horizon')
     if 'mape' in metrics and df_m['y'].abs().min() < 1e-8:
         logger.info('Skipping MAPE because y close to 0')
         metrics.remove('mape')
@@ -284,7 +284,7 @@ def rmse(df: pd.DataFrame, w: int) -> pd.DataFrame:
     """
     res = mse(df, w)
     res['mse'] = np.sqrt(res['mse'])
-    res.rename({'mse': 'rmse'}, axis='columns', inplace=True)
+    res = res.rename({'mse': 'rmse'}, axis='columns')
     return res
 
 
