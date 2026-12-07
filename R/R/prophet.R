@@ -1033,8 +1033,30 @@ set_auto_seasonalities <- function(m) {
   min.dt <- min(dt[dt > 0])
 
   yearly.disable <- time_diff(last, first) < 730
+  # A seasonality is only identifiable up to the Nyquist limit of the sampling
+  # interval. Harmonics above period / (2 * min.dt) alias onto lower ones, so
+  # their coefficients are set by the prior rather than by the data. Weekly and
+  # daily seasonality already turn off once min.dt reaches their period; yearly
+  # keeps the component and lowers the order instead, so monthly data still
+  # gets a yearly shape. An explicitly requested order is left alone.
+  default.yearly.order <- 10
+  if (is.finite(min.dt) && min.dt > 0) {
+    default.yearly.order <- min(
+      default.yearly.order, floor(365.25 / (2 * min.dt)))
+  }
   fourier.order <- parse_seasonality_args(
-    m, 'yearly', m$yearly.seasonality, yearly.disable, 10)
+    m, 'yearly', m$yearly.seasonality, yearly.disable, default.yearly.order)
+  if (default.yearly.order < 10
+      && (identical(m$yearly.seasonality, 'auto')
+          || isTRUE(m$yearly.seasonality))) {
+    message(
+      'Yearly seasonality ',
+      ifelse(default.yearly.order == 0, 'disabled',
+             paste('fourier order limited to', default.yearly.order)),
+      ' by the ', min.dt, ' day spacing between dates in the history; ',
+      'harmonics above that are not identifiable from this sampling rate. ',
+      'Pass yearly.seasonality=<order> to override.')
+  }
   if (fourier.order > 0) {
     m$seasonalities[['yearly']] <- list(
       period = 365.25,

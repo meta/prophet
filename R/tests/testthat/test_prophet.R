@@ -515,6 +515,42 @@ test_that("auto_yearly_seasonality", {
   }
 })
 
+test_that("auto_yearly_seasonality_order_follows_sampling_rate", {
+  # Monthly data carries 12 points a year, so only 6 yearly harmonics can be
+  # resolved. The default order of 10 left the other 4 set by the prior rather
+  # than by the data. Mirrors the Python fix in #2774.
+  auto_order <- function(ds, yearly.seasonality = 'auto') {
+    m <- prophet(yearly.seasonality = yearly.seasonality,
+                 weekly.seasonality = FALSE, daily.seasonality = FALSE)
+    df <- data.frame(ds = ds, y = seq_along(ds))
+    out <- prophet:::setup_dataframe(m, df, initialize_scales = TRUE)
+    m <- out$m
+    m$history <- out$df
+    m <- suppressMessages(prophet:::set_auto_seasonalities(m))
+    if (is.null(m$seasonalities$yearly)) {
+      return(0)
+    }
+    return(m$seasonalities$yearly$fourier.order)
+  }
+  start <- as.Date('2015-01-01')
+  hourly <- seq(as.POSIXct('2015-01-01', tz = 'GMT'), by = 'hour',
+                length.out = 24 * 800)
+  # Well below the limit, so the default order is untouched.
+  expect_equal(auto_order(hourly), 10)
+  expect_equal(auto_order(seq(start, by = 'day', length.out = 900)), 10)
+  expect_equal(auto_order(seq(start, by = 'week', length.out = 160)), 10)
+  # Past it, the order is only what the spacing can support.
+  monthly <- seq(start, by = 'month', length.out = 48)
+  expect_equal(auto_order(monthly), 6)
+  expect_equal(auto_order(seq(start, by = 'quarter', length.out = 20)), 2)
+  # Annual sampling resolves no harmonics at all, so it is dropped.
+  expect_equal(auto_order(seq(start, by = 'year', length.out = 8)), 0)
+  # An explicit order is the caller's decision and is left alone.
+  expect_equal(auto_order(monthly, yearly.seasonality = 10), 10)
+  # TRUE asks for the component, not for one particular order.
+  expect_equal(auto_order(monthly, yearly.seasonality = TRUE), 6)
+})
+
 test_that("auto_daily_seasonality", {
   skip_if_not(Sys.getenv('R_ARCH') != '/i386')
   # Should be enabled
