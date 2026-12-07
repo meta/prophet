@@ -75,7 +75,7 @@ def make_holidays_df(
         columns=["ds", "holiday"],
     )
     holidays_df = holidays_df.explode("holiday")
-    holidays_df.reset_index(inplace=True, drop=True)
+    holidays_df = holidays_df.reset_index(drop=True)
     holidays_df["ds"] = pd.to_datetime(holidays_df["ds"])
 
     return holidays_df
