@@ -18,6 +18,11 @@ globalVariables(c(
 #'
 #' @keywords internal
 generate_cutoffs <- function(df, horizon, initial, period) {
+  # Each pass subtracts period from the cutoff, so a period that is not
+  # positive never ends the loop below.
+  if (period <= 0) {
+    stop('period must be positive.')
+  }
   # Last cutoff is (latest date in data) - (horizon).
   cutoff <- max(df$ds) - horizon
   tzone <- attr(cutoff, "tzone")  # Timezone is wiped by putting in array

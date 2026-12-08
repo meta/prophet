@@ -117,6 +117,19 @@ test_that("cross_validation_custom_cutoffs", {
   expect_equal(length(unique(df.cv$cutoff)), 2)
 })
 
+test_that("generate_cutoffs rejects a non-positive period", {
+  df <- data.frame(ds = prophet:::set_date(DATA$ds), y = DATA$y)
+  horizon <- as.difftime(4, units = "days")
+  initial <- as.difftime(40, units = "days")
+  for (period in c(0, -7)) {
+    expect_error(
+      prophet:::generate_cutoffs(
+        df, horizon, initial, as.difftime(period, units = "days")),
+      'period must be positive'
+    )
+  }
+})
+
 test_that("cross_validation_uncertainty_disabled", {
   skip_if_not(Sys.getenv('R_ARCH') != '/i386')
   for (uncertainty in c(0, FALSE)) {
