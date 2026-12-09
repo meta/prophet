@@ -5,12 +5,16 @@
 
 import dataclasses
 import os
+import struct
+import sys
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import pytest
 
 import numpy as np
 import pandas as pd
 
+import prophet
 from prophet import Prophet
 from prophet.models import CmdStanPyBackend, ModelInputData
 
@@ -54,6 +58,48 @@ class TestWindowsTbbPath:
                 tbb_count = path_entries.count(expected_tbb_dir)
                 assert tbb_count == 1, f"TBB directory should appear exactly once, found {tbb_count} times"
                 assert path_entries[0] == expected_tbb_dir, "TBB directory should be first in PATH"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="ELF binaries are only bundled on Linux")
+def test_bundled_elf_segments_compatible_with_older_kernels():
+    """Guard against patchelf/auditwheel layouts that SIGSEGV on Linux 4.17-5.17 (#2799)."""
+    pkg = Path(prophet.__file__).parent
+    files = [
+        p
+        for root in (pkg / "stan_model", pkg.parent / "prophet.libs")
+        if root.is_dir()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and not p.is_symlink()
+    ]
+    if not files:
+        pytest.skip("No compiled Stan model bundled with this installation")
+
+    problems = []
+    for path in files:
+        data = path.read_bytes()
+        if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+            continue
+        (e_type,) = struct.unpack_from("<H", data, 16)
+        if e_type not in (2, 3):  # ET_EXEC, ET_DYN
+            continue
+        (e_phoff,) = struct.unpack_from("<Q", data, 32)
+        e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+        phdrs = [
+            struct.unpack_from("<IIQQQQQ", data, e_phoff + i * e_phentsize)
+            for i in range(e_phnum)
+        ]  # (p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz)
+        # Program-header order: the kernel derives AT_PHDR from the first PT_LOAD listed.
+        loads = [s for s in phdrs if s[0] == 1 and s[6] > 0]  # PT_LOAD
+        pages = sorted((s[3] // 4096, (s[3] + s[6] + 4095) // 4096, s[3]) for s in loads)
+        for (_, prev_end, prev_va), (start, _, va) in zip(pages, pages[1:]):
+            if start < prev_end:
+                problems.append(f"{path}: PT_LOAD {va:#x} shares 4KiB page with {prev_va:#x}")
+        phdr = next((s for s in phdrs if s[0] == 6), None)  # PT_PHDR
+        if phdr and loads:
+            _, _, off, va, _, _, memsz = loads[0]
+            if va - off + e_phoff != phdr[3] or not (va <= phdr[3] < va + memsz):
+                problems.append(f"{path}: PT_PHDR {phdr[3]:#x} misaligned with first PT_LOAD")
+    assert problems == []
 
 
 class TestBackendLoadError:
