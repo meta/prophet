@@ -5,6 +5,7 @@
 
 import os
 import platform
+import subprocess
 import tempfile
 from pathlib import Path
 from shutil import copy, copytree, rmtree
@@ -78,6 +79,22 @@ def maybe_install_cmdstan_toolchain() -> bool:
         cmdstanpy.utils.cxx_toolchain_path()
         return True
 
+
+def use_relative_tbb_rpath(cmdstan_dir: Path) -> None:
+    """Replace CmdStan's absolute TBB RPATH with $ORIGIN-relative paths and relink CLI tools."""
+    tbb = f"{TBB_PARENT}/tbb"
+    # `override` is required because CmdStan appends the absolute RPATH with `+=`.
+    with open(cmdstan_dir / "make" / "local", "a") as f:
+        f.write(
+            'override LDFLAGS_TBB = -Wl,-L,"$(TBB_BIN_ABSOLUTE_PATH)" $(LDFLAGS_FLTO_FLTO) $(LDFLAGS_OPTIM_TBB)'
+            f" -Wl,-rpath,'$$ORIGIN/../{tbb}' -Wl,-rpath,'$$ORIGIN/{cmdstan_dir.name}/{tbb}'\n"
+        )
+    targets = [f"{BINARIES_DIR}/{b}" for b in BINARIES if b != "stanc"]
+    for target in targets:
+        (cmdstan_dir / target).unlink(missing_ok=True)
+    subprocess.run(["make", f"-j{len(targets)}", *targets], cwd=cmdstan_dir, check=True)
+
+
 def install_cmdstan_deps(cmdstan_dir: Path):
     import cmdstanpy
     from multiprocessing import cpu_count
@@ -98,6 +115,8 @@ def install_cmdstan_deps(cmdstan_dir: Path):
             progress=True,
         ):
             raise RuntimeError("CmdStan failed to install in repackaged directory")
+        if platform.system() == "Linux":
+            use_relative_tbb_rpath(cmdstan_dir)
 
 
 def build_cmdstan_model(target_dir):
