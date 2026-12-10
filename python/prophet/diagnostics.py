@@ -372,6 +372,12 @@ def prophet_copy(m: _ModelT, cutoff: pd.Timestamp | None = None) -> _ModelT:
             last_history_date = max(m.history['ds'][m.history['ds'] <= cutoff])
             assert changepoints is not None
             changepoints = changepoints[changepoints < last_history_date]
+    elif cutoff is not None and isinstance(m.changepoint_range, tuple):
+        start, end = m.changepoint_range
+        # Earlier folds may have no observations in the configured range.
+        # Use an explicit empty set so those folds can fit without changepoints.
+        has_candidates = m.history['ds'].between(start, min(end, cutoff)).any()
+        changepoints = None if has_candidates else pd.Series([], dtype='datetime64[ns]')
     else:
         changepoints = None
 
