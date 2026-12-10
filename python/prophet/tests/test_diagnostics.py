@@ -71,6 +71,26 @@ def mase(df, w):
     )
 
 class TestCrossValidation:
+
+    def test_cross_validation_with_date_range_after_first_cutoff(self, backend):
+        dates = pd.date_range("2025-01-01", periods=60, freq="D")
+        history = pd.DataFrame({"ds": dates, "y": np.arange(60, dtype=float)})
+        model = Prophet(
+            changepoint_range=(dates[30], dates[50]), n_changepoints=3,
+            uncertainty_samples=0, stan_backend=backend,
+        ).fit(history, seed=4212)
+        cutoffs = [dates[20], dates[42]]
+
+        result = diagnostics.cross_validation(model, horizon="3 days", cutoffs=cutoffs)
+
+        assert result.groupby("cutoff").size().tolist() == [3, 3]
+        assert np.isfinite(result["yhat"]).all()
+        early_model = diagnostics.prophet_copy(model, cutoffs[0])
+        assert early_model.changepoints.empty
+        later_model = diagnostics.prophet_copy(model, cutoffs[1])
+        assert not later_model.specified_changepoints
+        assert later_model.changepoint_range == model.changepoint_range
+
     @pytest.mark.parametrize("parallel_method", PARALLEL_METHODS)
     def test_cross_validation(self, ts_short, parallel_method, backend):
         m = Prophet(stan_backend=backend)
