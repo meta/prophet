@@ -2273,7 +2273,11 @@ class Prophet:
         return fn(a, *args, **kwargs)
 
     def make_future_dataframe(
-        self, periods: int, freq: str | None = 'D', include_history: bool = True
+        self,
+        periods: int,
+        freq: str | None = 'D',
+        include_history: bool = True,
+        include_regressors: bool = False,
     ) -> pd.DataFrame:
         """Simulate the trend using the extrapolated generative model.
 
@@ -2283,6 +2287,14 @@ class Prophet:
         freq: Any valid frequency for pd.date_range, such as 'D' or 'M'.
         include_history: Boolean to include the historical dates in the data
             frame for predictions.
+        include_regressors: Boolean to add a column for each extra regressor,
+            so that the dataframe can be passed to predict as is. Historical
+            dates get the values the model was fit with. Dates with no known
+            value, which includes all future dates, are filled with the
+            regressor's historical mean and a warning is logged, since the
+            forecast then depends on that placeholder: replace it with the
+            values you expect. Regressors added with regressor_predictor are
+            left out because predict forecasts them itself.
 
         Returns
         -------
@@ -2310,7 +2322,45 @@ class Prophet:
         if include_history:
             dates = np.concatenate((np.array(self.history_dates), dates))
 
-        return pd.DataFrame({'ds': dates})
+        future = pd.DataFrame({'ds': dates})
+        if include_regressors:
+            future = self._add_regressors_to_future(future)
+        return future
+
+    def _add_regressors_to_future(self, future: pd.DataFrame) -> pd.DataFrame:
+        """Add the extra regressor columns to a dataframe of dates.
+
+        Parameters
+        ----------
+        future: pd.DataFrame with the column ds.
+
+        Returns
+        -------
+        The dataframe with a column for each extra regressor that has no
+        regressor_predictor, holding its historical value where one is known
+        and its historical mean elsewhere.
+        """
+        assert self.history is not None
+        filled = []
+        for name, props in self.extra_regressors.items():
+            if props.get('predictor') is not None:
+                # predict() forecasts this regressor from its own model.
+                continue
+            # self.history holds the standardized values, so undo the scaling.
+            hist = self.history.groupby('ds')[name].mean() * props['std'] + props['mu']
+            values = hist.reindex(future['ds'])
+            if values.isna().any():
+                filled.append(name)
+                values = values.fillna(hist.mean())
+            future[name] = values.to_numpy()
+        if filled:
+            logger.warning(
+                'Filled regressor(s) %s with their historical mean on dates '
+                'with no known value. The forecast depends on these values, '
+                'so replace them with the values you expect.',
+                ', '.join(repr(name) for name in filled),
+            )
+        return future
 
     def plot(
         self,
