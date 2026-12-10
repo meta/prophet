@@ -1162,6 +1162,85 @@ class TestProphetRegressors:
         m.fit(df)
         assert m.extra_regressors["constant_feature"]["std"] == 1
 
+    def test_make_future_dataframe_include_regressors(self, backend, caplog):
+        df = self._make_regressor_df()
+        df["binary"] = [0, 1] * 45
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("reg")
+        m.add_regressor("binary")
+        m.fit(df)
+
+        # Regressor columns are only added on request
+        assert list(m.make_future_dataframe(periods=7).columns) == ["ds"]
+
+        with caplog.at_level(logging.WARNING, logger="prophet"):
+            future = m.make_future_dataframe(periods=7, include_regressors=True)
+        assert list(future.columns) == ["ds", "reg", "binary"]
+        assert len(future) == len(df) + 7
+        # History has the original, unstandardized values
+        assert np.allclose(future["reg"].iloc[:-7], df["reg"])
+        assert np.allclose(future["binary"].iloc[:-7], df["binary"])
+        # Future dates have the historical mean, and the user is told
+        assert np.allclose(future["reg"].iloc[-7:], df["reg"].mean())
+        assert np.allclose(future["binary"].iloc[-7:], 0.5)
+        assert "'reg', 'binary'" in caplog.text
+        assert "historical mean" in caplog.text
+
+        # The dataframe can be passed to predict as is
+        fcst = m.predict(future)
+        assert len(fcst) == len(future)
+        assert fcst["yhat"].notnull().all()
+
+    def test_make_future_dataframe_include_regressors_history_only(self, backend, caplog):
+        df = self._make_regressor_df()
+        # A row with no y is dropped from the fitted history but keeps its date
+        df.loc[10, "y"] = np.nan
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("reg")
+        m.fit(df)
+        fitted = df["y"].notnull()
+
+        with caplog.at_level(logging.WARNING, logger="prophet"):
+            future = m.make_future_dataframe(periods=0, include_regressors=True)
+        assert len(future) == len(df)
+        assert np.allclose(future["reg"][fitted], df["reg"][fitted])
+        assert np.isclose(future["reg"][10], df["reg"][fitted].mean())
+        assert "'reg'" in caplog.text
+
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="prophet"):
+            m.make_future_dataframe(periods=7, include_history=False, include_regressors=True)
+        assert "'reg'" in caplog.text
+
+    def test_make_future_dataframe_include_regressors_no_fill_no_warning(self, backend, caplog):
+        df = self._make_regressor_df()
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("reg")
+        m.fit(df)
+        with caplog.at_level(logging.WARNING, logger="prophet"):
+            future = m.make_future_dataframe(periods=0, include_regressors=True)
+        assert np.allclose(future["reg"], df["reg"])
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    def test_make_future_dataframe_include_regressors_skips_predicted(self, backend, caplog):
+        df = self._make_regressor_df()
+        df["other"] = np.arange(len(df)) % 7
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("reg", regressor_predictor=True)
+        m.add_regressor("other")
+        m.fit(df)
+        with caplog.at_level(logging.WARNING, logger="prophet"):
+            future = m.make_future_dataframe(periods=7, include_regressors=True)
+        # 'reg' is forecast by its own model in predict, so it is not filled
+        assert list(future.columns) == ["ds", "other"]
+        warning = "\n".join(
+            r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING
+        )
+        assert "'other'" in warning
+        assert "'reg'" not in warning
+        fcst = m.predict(future)
+        assert fcst["yhat"].notnull().all()
+
     def _make_regressor_df(self):
         rng = np.random.default_rng(12345)
         n = 90
