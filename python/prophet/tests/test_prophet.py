@@ -189,6 +189,17 @@ class TestProphetFitPredictDefault:
 
 
 class TestProphetDataPrep:
+    def test_make_future_dataframe_rejects_boolean_periods(self):
+        forecaster = Prophet.__new__(Prophet)
+        forecaster.history_dates = pd.DatetimeIndex(["2024-01-01"])
+
+        for periods in [True, False, np.bool_(True), np.bool_(False)]:
+            with pytest.raises(
+                ValueError,
+                match='periods must be a non-negative integer',
+            ):
+                forecaster.make_future_dataframe(periods=periods)
+
     def test_setup_dataframe(self, daily_univariate_ts, backend):
         """Test that the columns 't' and 'y_scaled' are added to the dataframe."""
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
