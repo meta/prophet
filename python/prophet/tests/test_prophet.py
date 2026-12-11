@@ -211,6 +211,13 @@ class TestProphetDataPrep:
         m.fit(train)
         assert np.all(m.history["ds"].values == train["ds"].values)
 
+    def test_setup_dataframe_ds_out_of_bounds(self, backend):
+        """Dates outside the datetime64[ns] range raise a clear error."""
+        df = pd.DataFrame({"ds": ["3969-12-02", "3969-12-03"], "y": [1.0, 2.0]})
+        m = Prophet(stan_backend=backend)
+        with pytest.raises(ValueError, match="outside the supported range"):
+            m.fit(df)
+
     def test_logistic_floor(self, daily_univariate_ts, backend):
         """Test the scaling of y with logistic growth and a floor/cap."""
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
