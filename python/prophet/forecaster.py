@@ -380,7 +380,13 @@ class Prophet:
                 raise ValueError('Found infinity in column y.')
         if df['ds'].dtype == np.int64:
             df['ds'] = df['ds'].astype(str)
-        df['ds'] = pd.to_datetime(df['ds'])
+        try:
+            df['ds'] = pd.to_datetime(df['ds'])
+        except pd.errors.OutOfBoundsDatetime as e:
+            raise ValueError(
+                'Column ds has dates outside the supported range '
+                '(1677-09-22 to 2262-04-11).'
+            ) from e
         if df['ds'].dt.tz is not None:
             raise ValueError(
                 'Column ds has timezone specified, which is not supported. '
