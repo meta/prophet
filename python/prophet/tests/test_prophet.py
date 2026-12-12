@@ -187,6 +187,39 @@ class TestProphetFitPredictDefault:
             ]
             assert all(col in expected_cols for col in result.columns.tolist())
 
+    @pytest.mark.parametrize("growth", ["linear", "logistic"])
+    def test_vectorized_trend_uncertainty_sparse_future(self, daily_univariate_ts, growth, backend):
+        # The trend uncertainty at a date must not depend on which other future
+        # dates are in the prediction dataframe.
+        train = daily_univariate_ts.iloc[:468].copy()
+        train["cap"] = 2 * train["y"].max()
+        forecaster = Prophet(growth=growth, uncertainty_samples=2000, stan_backend=backend)
+        forecaster.fit(train)
+        future = forecaster.make_future_dataframe(periods=180, include_history=False)
+        future["cap"] = train["cap"].iloc[0]
+        widths = {}
+        for name, rows in [("all", slice(None)), ("last", [179]), ("two", [89, 179])]:
+            np.random.seed(0)
+            fcst = forecaster.predict(future.iloc[rows].reset_index(drop=True))
+            widths[name] = fcst["trend_upper"].iloc[-1] - fcst["trend_lower"].iloc[-1]
+        assert widths["all"] > 0
+        assert widths["last"] == pytest.approx(widths["all"], rel=0.15)
+        assert widths["two"] == pytest.approx(widths["all"], rel=0.15)
+
+    def test_vectorized_trend_uncertainty_coarse_future(self, daily_univariate_ts, backend):
+        # Quarterly forecasts from daily history, where several trend changes are
+        # expected per quarter, against the non-vectorized simulation.
+        train = daily_univariate_ts.iloc[:365].copy()
+        forecaster = Prophet(uncertainty_samples=2000, stan_backend=backend)
+        forecaster.fit(train)
+        future = forecaster.make_future_dataframe(periods=8, freq="QS", include_history=False)
+        widths = {}
+        for vectorized in [True, False]:
+            np.random.seed(0)
+            fcst = forecaster.predict(future, vectorized=vectorized)
+            widths[vectorized] = fcst["trend_upper"].iloc[-1] - fcst["trend_lower"].iloc[-1]
+        assert widths[True] == pytest.approx(widths[False], rel=0.15)
+
 
 class TestProphetDataPrep:
     def test_setup_dataframe(self, daily_univariate_ts, backend):

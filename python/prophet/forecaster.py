@@ -2085,42 +2085,96 @@ class Prophet:
         else:
             future_df = df.loc[df["t"] > 1]
             n_length = len(future_df)
-            # handle 1 length futures by using history
-            if n_length > 1:
-                single_diff = np.diff(future_df["t"]).mean()
-            else:
-                single_diff = np.diff(cast(pd.DataFrame, self.history)["t"]).mean()
+            future_t = cast(np.ndarray, future_df["t"].values)
+            # Trend changes are simulated on a regular grid that starts at the end of the
+            # history. When the future dates already form such a grid, use them directly.
+            # Otherwise (a gap after the history, irregular dates, or a single far date),
+            # simulate on a grid with the history spacing and interpolate to the dates.
+            single_diff, grid_t = self._trend_uncertainty_grid(future_t)
+            n_grid = len(grid_t)
             change_likelihood = len(cast(np.ndarray, self.changepoints_t)) * single_diff
             deltas = self.params["delta"][iteration]
             m = self.params["m"][iteration]
             k = self.params["k"][iteration]
             mean_delta = np.mean(np.abs(deltas)) + 1e-8
             if self.growth == "linear":
-                mat = self._make_trend_shift_matrix(mean_delta, change_likelihood, n_length, n_samples=n_samples)
+                mat = self._make_trend_shift_matrix(mean_delta, change_likelihood, n_grid, n_samples=n_samples)
                 uncertainties = mat.cumsum(axis=1).cumsum(axis=1)  # from slope changes to actual values
                 uncertainties *= single_diff  # scaled by the actual meaning of the slope
             elif self.growth == "logistic":
-                mat = self._make_trend_shift_matrix(mean_delta, change_likelihood, n_length, n_samples=n_samples)
+                mat = self._make_trend_shift_matrix(mean_delta, change_likelihood, n_grid, n_samples=n_samples)
+                cap = cast(np.ndarray, future_df["cap_scaled"].values)
+                if n_grid != n_length:
+                    cap = np.interp(grid_t, future_t, cap)
                 uncertainties = self._logistic_uncertainty(
                     mat=mat,
                     deltas=deltas,
                     k=k,
                     m=m,
-                    cap=cast(np.ndarray, future_df["cap_scaled"].values),
-                    t_time=cast(np.ndarray, future_df["t"].values),
-                    n_length=n_length,
+                    cap=cap,
+                    t_time=grid_t,
+                    n_length=n_grid,
                     single_diff=single_diff,
                 )
             elif self.growth == "flat":
                 # no trend uncertainty when there is no growth
-                uncertainties = np.zeros((n_samples, n_length))
+                uncertainties = np.zeros((n_samples, n_grid))
             else:
                 raise NotImplementedError
+            if n_grid != n_length:
+                uncertainties = self._interpolate_columns(grid_t, uncertainties, future_t)
             # handle past included in dataframe
             if df["t"].min() <= 1:
                 past_uncertainty = np.zeros((n_samples, np.sum(df["t"] <= 1)))
                 uncertainties = np.concatenate([past_uncertainty, uncertainties], axis=1)
         return uncertainties
+
+    def _trend_uncertainty_grid(self, future_t: np.ndarray) -> tuple[float, np.ndarray]:
+        """Time grid on which future trend changes are simulated.
+
+        Parameters
+        ----------
+        future_t: Sorted values of t (> 1) at which the trend uncertainty is needed.
+
+        Returns
+        -------
+        Tuple of the grid spacing and the grid. The grid is future_t itself when
+        future_t is regularly spaced and starts within one step of the end of
+        the history (t = 1), with steps short enough that at most one trend
+        change is expected per step. Otherwise it is a regular grid with the
+        spacing of the history, from the end of the history up to max(future_t).
+        """
+        n_changepoints = len(cast(np.ndarray, self.changepoints_t))
+        if len(future_t) > 1:
+            single_diff = np.diff(future_t).mean()
+            steps = np.diff(np.concatenate(([1.0], future_t)))
+            if (
+                np.allclose(steps[1:], single_diff, rtol=1e-6, atol=0)
+                and steps[0] <= single_diff * (1 + 1e-6)
+                # At most one trend change can be drawn per step, with probability
+                # n_changepoints * single_diff, so the steps must be short enough.
+                and n_changepoints * single_diff <= 1
+            ):
+                return single_diff, future_t
+        single_diff = np.diff(cast(pd.DataFrame, self.history)["t"]).mean()
+        if future_t[-1] - 1 <= single_diff * (1 + 1e-6):
+            # A single step after the history
+            return single_diff, future_t
+        n_steps = int(np.ceil((future_t[-1] - 1) / single_diff - 1e-6))
+        grid_t = 1 + single_diff * np.arange(1, n_steps + 1)
+        return single_diff, grid_t
+
+    @staticmethod
+    def _interpolate_columns(grid_t: np.ndarray, values: np.ndarray, t: np.ndarray) -> np.ndarray:
+        """Linearly interpolate each row of values from grid_t to t.
+
+        The value at t = 1 (the end of the history) is zero.
+        """
+        grid_t = np.concatenate(([1.0], grid_t))
+        values = np.hstack([np.zeros((values.shape[0], 1)), values])
+        idx = np.clip(np.searchsorted(grid_t, t, side="right") - 1, 0, len(grid_t) - 2)
+        weight = (t - grid_t[idx]) / (grid_t[idx + 1] - grid_t[idx])
+        return values[:, idx] * (1 - weight) + values[:, idx + 1] * weight
 
     @staticmethod
     def _make_trend_shift_matrix(
