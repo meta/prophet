@@ -1162,6 +1162,38 @@ class TestProphetRegressors:
         m.fit(df)
         assert m.extra_regressors["constant_feature"]["std"] == 1
 
+    @pytest.mark.parametrize("dtype", ["Int64", "Float64", "boolean"])
+    @pytest.mark.parametrize("mode", ["additive", "multiplicative"])
+    def test_nullable_dtype_regressor(self, daily_univariate_ts, backend, dtype, mode):
+        # Regression test for #2540: predict raised a TypeError from np.isnan
+        # when a regressor column had a pandas nullable dtype.
+        df = daily_univariate_ts.copy()
+        df["feature"] = [0, 1] * 255
+        nullable_df = df.copy()
+        nullable_df["feature"] = nullable_df["feature"].astype(dtype)
+
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("feature", mode=mode)
+        m.fit(nullable_df)
+        fcst = m.predict(nullable_df)
+
+        expected = Prophet(stan_backend=backend)
+        expected.add_regressor("feature", mode=mode)
+        expected.fit(df)
+        expected_fcst = expected.predict(df)
+
+        assert m.extra_regressors["feature"] == expected.extra_regressors["feature"]
+        assert np.allclose(fcst["yhat"], expected_fcst["yhat"])
+        assert np.allclose(fcst["feature"], expected_fcst["feature"])
+
+    def test_nullable_dtype_regressor_missing_value(self, daily_univariate_ts, backend):
+        df = daily_univariate_ts.copy()
+        df["feature"] = pd.array([0, 1] * 254 + [0, None], dtype="Int64")
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("feature")
+        with pytest.raises(ValueError, match="Found NaN in column 'feature'"):
+            m.fit(df)
+
     def _make_regressor_df(self):
         rng = np.random.default_rng(12345)
         n = 90
