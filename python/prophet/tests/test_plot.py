@@ -12,6 +12,7 @@ from prophet import Prophet
 from prophet.plot import (
     _forecast_component_plot_data,
     _seasonality_plot_data,
+    add_changepoints_to_plot,
     get_forecast_component_plotly_props,
     get_seasonality_plotly_props,
     plot_forecast_component,
@@ -135,6 +136,26 @@ class TestForecastComponentPlotData:
             ]:
                 if trace_name in traces:
                     np.testing.assert_array_equal(traces[trace_name].y, data[col])
+
+
+class TestAddChangepointsToPlot:
+    @pytest.mark.parametrize(
+        "changepoints",
+        [["2024-02-01", "2024-04-01"], ["2024-04-01", "2024-02-01"]],
+    )
+    def test_marks_the_date_where_the_trend_changes(self, changepoints, backend):
+        # Flat until 2024-04-01, then rising.
+        t = np.arange(180)
+        noise = np.random.default_rng(0).normal(0, 0.1, 180)
+        df = pd.DataFrame({
+            "ds": pd.date_range("2024-01-01", periods=180),
+            "y": 10 + 0.5 * np.clip(t - 91, 0, None) + noise,
+        })
+        m = Prophet(changepoints=changepoints, stan_backend=backend).fit(df)
+        fcst = m.predict(df)
+        lines = add_changepoints_to_plot(Figure().subplots(), m, fcst, trend=False)
+        marked = [pd.Timestamp(line.get_xdata()[0]) for line in lines]
+        assert marked == [pd.Timestamp("2024-04-01")]
 
 
 class TestPlotPlotly:
