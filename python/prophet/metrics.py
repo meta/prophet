@@ -131,7 +131,8 @@ def performance_metrics(
     for i in range(1, len(metrics)):
         res_m = dfs[metrics[i]]
         assert np.array_equal(res['horizon'].values, res_m['horizon'].values)
-        res[metrics[i]] = res_m[metrics[i]]
+        # Horizons already match in order. A custom metric may reset its index.
+        res[metrics[i]] = res_m[metrics[i]].array
     return res
 
 

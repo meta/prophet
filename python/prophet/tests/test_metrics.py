@@ -128,6 +128,28 @@ class TestPerformanceMetrics:
         assert res is not None
         np.testing.assert_array_equal(np.sort(res["mae"]), expected_mae)
 
+    @pytest.mark.parametrize("names", [["mae", "bias"], ["bias", "mae"]])
+    def test_custom_metric_with_reset_index(self, monkeypatch, names):
+        def bias(df, w):
+            return pd.DataFrame({
+                "horizon": df["horizon"],
+                "bias": df["yhat"] - df["y"],
+            }).reset_index(drop=True)
+
+        monkeypatch.setitem(metrics.PERFORMANCE_METRICS, "bias", bias)
+        # Sorting by horizon reverses the input rows. Only bias resets its index.
+        df = pd.DataFrame({
+            "cutoff": pd.Timestamp("2020-01-01"),
+            "ds": pd.to_datetime(["2020-01-03", "2020-01-02"]),
+            "y": [10.0, 10.0],
+            "yhat": [13.0, 9.0],
+        })
+        res = metrics.performance_metrics(df, metrics=names, rolling_window=-1)
+
+        np.testing.assert_array_equal(res["horizon"].dt.days, [1, 2])
+        np.testing.assert_array_equal(res["bias"], [-1.0, 3.0])
+        np.testing.assert_array_equal(res["mae"], [1.0, 3.0])
+
     def test_all_metrics(self):
         df = self._make_cv_df()
         res = metrics.performance_metrics(df, rolling_window=-1)
