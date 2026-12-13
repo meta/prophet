@@ -153,7 +153,10 @@ class Prophet:
         self.growth = growth
 
         if changepoints is not None:
-            self.changepoints = pd.Series(pd.to_datetime(changepoints), name='ds')
+            # Sorted like changepoints_t, so each date lines up with its delta.
+            self.changepoints = pd.Series(
+                pd.to_datetime(changepoints), name='ds'
+            ).sort_values(ignore_index=True)
             self.n_changepoints = len(self.changepoints)
             self.specified_changepoints = True
         else:
