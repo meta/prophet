@@ -399,6 +399,11 @@ class Prophet:
                 raise ValueError(
                     'Found NaN in column {name!r}'.format(name=name)
                 )
+            # Nullable and other extension dtypes (e.g. 'Int64', 'Float64',
+            # 'boolean') keep their dtype through to_numeric, and the object
+            # arrays they turn into downstream break numpy ufuncs in predict.
+            if not isinstance(df[name].dtype, np.dtype):
+                df[name] = df[name].astype(float)
         for props in self.seasonalities.values():
             condition_name = props['condition_name']
             if condition_name is not None:
