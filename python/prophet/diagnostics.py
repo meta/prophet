@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+from bisect import bisect_right
 from tqdm.auto import tqdm
 from copy import deepcopy
 import concurrent.futures
@@ -82,13 +83,20 @@ def generate_cutoffs(
         raise ValueError('period must be positive.')
     # Last cutoff is 'latest date in data - horizon' date
     cutoff = df['ds'].max() - horizon
-    if cutoff < df['ds'].min():
+    first_date = df['ds'].min()
+    if cutoff < first_date:
         raise ValueError('Less data than horizon.')
+    # Prophet sorts its history, but generate_cutoffs can also be called directly.
+    dates = pd.DatetimeIndex(df['ds'])
+    if not dates.is_monotonic_increasing:
+        dates = dates.dropna().sort_values()
     result = [cutoff]
-    while result[-1] >= min(df['ds']) + initial:
+    first_cutoff = first_date + initial
+    while result[-1] >= first_cutoff:
         cutoff -= period
-        # If data does not exist in data range (cutoff, cutoff + horizon]
-        if not (((df['ds'] > cutoff) & (df['ds'] <= cutoff + horizon)).any()):
+        # Only the first observation after cutoff can tell us if the window is empty.
+        pos = bisect_right(dates, cutoff)
+        if pos == len(dates) or dates[pos] > cutoff + horizon:
             # Next cutoff point is 'last date before cutoff in data - horizon'
             if cutoff > df['ds'].min():
                 closest_date = df[df['ds'] <= cutoff].max()['ds']

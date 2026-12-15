@@ -71,6 +71,16 @@ def mase(df, w):
     )
 
 class TestCrossValidation:
+    def test_generate_cutoffs_initial_boundary(self):
+        """Include a cutoff on the initial boundary even after skipping gaps."""
+        start = pd.Timestamp("2023-01-01")
+        days = [7, 3, 2, 13, 0, 2, 6, 12]
+        df = pd.DataFrame({"ds": start + pd.to_timedelta(days, unit="D")})
+        cutoffs = diagnostics.generate_cutoffs(
+            df, pd.Timedelta("2 days"), pd.Timedelta("1 day"), pd.Timedelta("2 days")
+        )
+        assert cutoffs == list(start + pd.to_timedelta([1, 5, 11], unit="D"))
+
     @pytest.mark.parametrize("parallel_method", PARALLEL_METHODS)
     def test_cross_validation(self, ts_short, parallel_method, backend):
         m = Prophet(stan_backend=backend)
