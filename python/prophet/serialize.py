@@ -154,6 +154,24 @@ def _handle_simple_attributes_backwards_compat(model_dict: dict[str, Any]) -> No
     if 'holidays_mode' not in model_dict:
         model_dict['holidays_mode'] = model_dict['seasonality_mode']
 
+
+def _read_table_json(table_json: str) -> pd.DataFrame:
+    """Read a dataframe that was written with to_json(orient='table').
+
+    pandas < 2.0 wrote timezone-naive datetimes with a UTC suffix, which
+    pandas >= 2.0 refuses to read back as timezone-naive. So ds is read as a
+    string and parsed here.
+    """
+    table = json.loads(table_json)
+    for field in table['schema']['fields']:
+        if field['name'] == 'ds':
+            field['type'] = 'string'
+    df = pd.read_json(StringIO(json.dumps(table)), typ='frame', orient='table')
+    if 'ds' in df:
+        df['ds'] = pd.to_datetime(df['ds']).dt.tz_localize(None)
+    return df
+
+
 def model_from_dict(model_dict: dict[str, Any]) -> Prophet:
     """Recreate a Prophet model from a dictionary.
 
@@ -194,7 +212,7 @@ def model_from_dict(model_dict: dict[str, Any]) -> Prophet:
         if model_dict[attribute] is None:
             setattr(model, attribute, None)
         else:
-            df = pd.read_json(StringIO(model_dict[attribute]), typ='frame', orient='table', convert_dates=['ds'])
+            df = _read_table_json(model_dict[attribute])
             if attribute == 'train_component_cols':
                 # Special handling because of named index column
                 df.columns.name = 'component'

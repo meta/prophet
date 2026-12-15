@@ -190,3 +190,22 @@ class TestSerialize:
             future = m.make_future_dataframe(10)
             fcst = m.predict(future)
             assert fcst["yhat"].values[-1] == pytest.approx(pred_val)
+
+    @pytest.mark.parametrize("version", ["0.6.1.dev0", "0.7.1", "1.0.1"])
+    def test_load_model_saved_with_old_pandas(self, version):
+        fname = Path(__file__).parent / f"serialized_model_v{version}.json"
+        with open(fname, "r") as fin:
+            model_dict = json.loads(json.load(fin))
+        # The files were edited to store ds as a string. Restore the type that
+        # pandas < 2.0 wrote for these dates, which have a UTC suffix.
+        history = json.loads(model_dict["history"])
+        assert history["data"][0]["ds"].endswith("Z")
+        for field in history["schema"]["fields"]:
+            if field["name"] == "ds":
+                field["type"] = "datetime"
+        model_dict["history"] = json.dumps(history)
+
+        m = model_from_json(json.dumps(model_dict))
+        assert pd.api.types.is_datetime64_dtype(m.history["ds"])
+        assert m.history["ds"].tolist() == m.history_dates.tolist()
+        assert len(m.predict()) == len(m.history)
