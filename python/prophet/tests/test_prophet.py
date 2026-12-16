@@ -419,26 +419,6 @@ class TestProphetTrendComponent:
         y = model.piecewise_logistic(t, cap, deltas, k, m, changepoint_ts)
         assert (y - y_true).sum() == pytest.approx(0.0, abs=1e-5)
 
-    def test_logistic_uncertainty_changepoint_at_history_end(self, backend):
-        df = pd.DataFrame({
-            "ds": pd.date_range("2020-01-01", periods=33, freq="D"),
-            "y": np.arange(1, 34, dtype=float),
-            "cap": [50.0] * 33,
-        })
-        m = Prophet(
-            growth="logistic",
-            changepoint_range=1.0,
-            n_changepoints=5,
-            uncertainty_samples=50,
-            stan_backend=backend,
-        )
-        m.fit(df)
-        future = m.make_future_dataframe(periods=5)
-        future["cap"] = 50.0
-        fcst = m.predict(future, vectorized=True)
-        assert fcst.shape[0] == 38
-        assert not fcst[["yhat", "yhat_lower", "yhat_upper"]].isna().any().any()
-
     def test_flat_trend(self, backend):
         model = Prophet(stan_backend=backend)
         t = np.arange(11)
@@ -479,9 +459,24 @@ class TestProphetTrendComponent:
         assert cp.min() > 0
         cp_indx = int(np.ceil(0.4 * history.shape[0]))
         cp.max() <= history["t"].values[cp_indx]
-        for out_of_range in [-0.1, 2]:
+        for out_of_range in [-0.1, 1.0, 2]:
             with pytest.raises(ValueError):
                 m = Prophet(changepoint_range=out_of_range, stan_backend=backend)
+
+    def test_changepoint_at_history_end_raises(self, daily_univariate_ts, backend):
+        train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
+        last_ds = train["ds"].max()
+
+        m_explicit = Prophet(changepoints=[last_ds], stan_backend=backend)
+        with pytest.raises(ValueError, match="Changepoints"):
+            m_explicit.fit(train)
+
+        m_range = Prophet(
+            changepoint_range=(train["ds"].iloc[100], last_ds),
+            stan_backend=backend,
+        )
+        with pytest.raises(ValueError, match="Changepoints"):
+            m_range.fit(train)
 
     def test_set_changepoint_date_range(self, daily_univariate_ts, backend):
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)

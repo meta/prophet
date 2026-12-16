@@ -254,9 +254,9 @@ class Prophet:
             self.changepoint_range = self._parse_changepoint_dates(self.changepoint_range)
         elif not isinstance(self.changepoint_range, (int, float)):
             raise ValueError(
-                "changepoint_range must be a number in [0, 1] or a (start, end) tuple of dates")
-        elif ((self.changepoint_range < 0) or (self.changepoint_range > 1)):
-            raise ValueError('Parameter "changepoint_range" must be in [0, 1]')
+                "changepoint_range must be a number in [0, 1) or a (start, end) tuple of dates")
+        elif ((self.changepoint_range < 0) or (self.changepoint_range >= 1)):
+            raise ValueError('Parameter "changepoint_range" must be in [0, 1)')
         if self.holidays is not None:
             if not (
                 isinstance(self.holidays, pd.DataFrame)
@@ -514,9 +514,12 @@ class Prophet:
             else:
                 history = cast(pd.DataFrame, self.history)
                 too_low = min(self.changepoints) < history['ds'].min()
-                too_high = max(self.changepoints) > history['ds'].max()
+                too_high = max(self.changepoints) >= history['ds'].max()
                 if too_low or too_high:
-                    raise ValueError('Changepoints must fall within training data.')
+                    raise ValueError(
+                        'Changepoints must fall within training data and '
+                        'strictly before the end of training data.'
+                    )
         else:
             # Place potential changepoints evenly through first
             # `changepoint_range` proportion of the history, or through the
@@ -550,6 +553,11 @@ class Prophet:
         if len(self.changepoints) > 0:
             self.changepoints_t = np.sort(np.array(
                 (self.changepoints - self.start) / self.t_scale))  # pyrefly:ignore[unsupported-operation]
+            if self.changepoints_t[-1] >= 1.0:
+                raise ValueError(
+                    'Changepoints must fall strictly before the end of '
+                    'training data.'
+                )
         else:
             self.changepoints_t = np.array([0])  # dummy changepoint
 
@@ -2158,10 +2166,7 @@ class Prophet:
         prev_time = np.arange(0, 1 + single_diff, single_diff)
         idxs = []
         for changepoint in changepoints_t:
-            matches = np.where(prev_time > changepoint)[0]
-            # When a changepoint falls on t=1.0 and np.arange stops at 1.0,
-            # place its delta at the final historical step.
-            idxs.append(int(matches[0]) if len(matches) > 0 else len(prev_time) - 1)
+            idxs.append(np.where(prev_time > changepoint)[0][0])
         prev_deltas = np.zeros(len(prev_time))
         prev_deltas[idxs] = deltas
         prev_deltas = np.repeat(prev_deltas.reshape(1, -1), n_row, axis=0)
