@@ -251,6 +251,30 @@ class TestCrossValidation:
         df_merged = pd.merge(df_cv, ts_short, "left", on="ds")
         assert np.sum((df_merged["y_x"] - df_merged["y_y"]) ** 2) == pytest.approx(0.0)
 
+    @pytest.mark.parametrize("explicit_floor", [False, True])
+    def test_cross_validation_logistic_minmax_floor(self, backend, explicit_floor):
+        """A held-out minimum must not set the logistic floor of a CV fold."""
+        df = pd.DataFrame({
+            "ds": pd.date_range("2025-01-01", periods=12),
+            "y": [10, 11, 12, 14, 15, 16, 18, 19, 20, 21, 4, 3],
+            "cap": 40,
+        })
+        if explicit_floor:
+            df["floor"] = 1.0
+        options = dict(
+            growth="logistic", scaling="minmax", stan_backend=backend,
+            n_changepoints=0, uncertainty_samples=0,
+        )
+        model = Prophet(**options).fit(df)
+        cutoff = df["ds"].iloc[9]
+        cv = diagnostics.cross_validation(
+            model, horizon="2 days", cutoffs=[cutoff], extra_output_columns="floor"
+        )
+        direct = Prophet(**options).fit(df.iloc[:10])
+        forecast = direct.predict(df.iloc[10:].drop(columns="y"))
+        np.testing.assert_allclose(cv["floor"], 1.0 if explicit_floor else 10.0)
+        np.testing.assert_allclose(cv["yhat"], forecast["yhat"])
+
     def test_cross_validation_extra_regressors(self, ts_short, backend):
         df = ts_short.copy()
         df["extra"] = range(df.shape[0])
