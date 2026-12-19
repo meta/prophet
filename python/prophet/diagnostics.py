@@ -319,6 +319,11 @@ def single_cutoff_forecast(
             'Less than two datapoints before cutoff. '
             'Increase initial window.'
         )
+    # A generated floor in model.history may use the minimum of the full
+    # series. Let each fold derive its own floor from the training rows.
+    implicit_floor = model.growth == 'logistic' and not model.logistic_floor
+    if implicit_floor:
+        history_c = history_c.drop(columns='floor', errors='ignore')
     m.fit(history_c, **model.fit_kwargs)
     # Calculate yhat
     index_predicted = (df['ds'] > cutoff) & (df['ds'] <= cutoff + horizon)
@@ -336,6 +341,8 @@ def single_cutoff_forecast(
     # Multiple seasonalities can share the same condition column.
     columns = list(dict.fromkeys(columns))
     yhat = m.predict(df[index_predicted][columns])
+    if implicit_floor and 'floor' in predict_columns:
+        yhat['floor'] = m.y_min
     # Merge yhat(predicts), y(df, original data) and cutoff
 
     assert m.stan_backend
