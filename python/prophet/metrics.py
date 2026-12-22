@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import TYPE_CHECKING, Any, Callable, Final, Sequence, cast
 
 import numpy as np
@@ -162,22 +163,35 @@ def rolling_mean_by_h(x: np.ndarray, h: np.ndarray, w: int, name: str) -> pd.Dat
     hs = df2.h.values
 
     trailing_i = len(df2) - 1
-    x_sum = 0
+    x_sum = 0.0
+    roundoff = 0.0
+
+    def add_to_sum(value: float) -> None:
+        # Keep the small terms when a much larger horizon enters or leaves.
+        nonlocal x_sum, roundoff
+        updated_sum = x_sum + value
+        if math.isfinite(updated_sum):
+            if abs(x_sum) >= abs(value):
+                roundoff += (x_sum - updated_sum) + value
+            else:
+                roundoff += (value - updated_sum) + x_sum
+        x_sum = updated_sum
+
     n_sum = 0
     # We don't know output size but it is bounded by len(df2)
     res_x = np.empty(len(df2))
 
     # Start from the right and work backwards
     for i in range(len(df2) - 1, -1, -1):
-        x_sum += xs[i]
+        add_to_sum(float(xs[i]))
         n_sum += ns[i]
         while n_sum >= w:
             # Include points from the previous horizon. All of them if still
             # less than w, otherwise weight the mean by the difference
             excess_n = n_sum - w
             excess_x = excess_n * xs[i] / ns[i]
-            res_x[trailing_i] = (x_sum - excess_x)/ w
-            x_sum -= xs[trailing_i]
+            res_x[trailing_i] = ((x_sum - excess_x) + roundoff) / w
+            add_to_sum(-float(xs[trailing_i]))
             n_sum -= ns[trailing_i]
             trailing_i -= 1
 
