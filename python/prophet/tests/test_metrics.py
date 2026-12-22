@@ -34,6 +34,14 @@ class TestRollingMeanByH:
         assert np.allclose(x_true, df["x"].values)
         assert np.array_equal(h_true, df["horizon"].values)
 
+    def test_partial_horizon_weights_after_large_errors_leave_window(self):
+        x = np.array([1.0, 4.0, 16.0, 9.0, 25.0, 1e20, 1e20])
+        h = np.array([1, 2, 2, 3, 3, 4, 4])
+        res = metrics.rolling_mean_by_h(x, h, w=3, name="x")
+        # At horizon 3 only one of the two horizon-2 observations is needed.
+        np.testing.assert_array_equal(res["horizon"], [2, 3, 4])
+        np.testing.assert_allclose(res["x"], [7.0, (9 + 25 + 10) / 3, (2e20 + 17) / 3])
+
     def test_large_window(self):
         x = np.arange(10)
         h = np.array([1.0, 2.0, 3.0, 4.0, 4.0, 4.0, 4.0, 4.0, 7.0, 7.0])
@@ -93,6 +101,21 @@ class TestMetricsRegistered:
 
 
 class TestPerformanceMetrics:
+    @pytest.mark.parametrize("last_error", [4.0, 1e10])
+    def test_rolling_squared_errors_after_large_error_leaves_window(self, last_error):
+        cutoff = pd.Timestamp("2020-01-01")
+        df = pd.DataFrame({
+            "cutoff": cutoff,
+            "ds": pd.date_range("2020-01-02", periods=4),
+            "y": [10.0, 10.0, 10.0, 10.0],
+            "yhat": [9.0, 8.0, 7.0, 10.0 - last_error],
+        })
+        res = metrics.performance_metrics(df, metrics=["mse", "rmse"], rolling_window=0.5)
+        expected = [2.5, 6.5, (9.0 + last_error**2) / 2]
+        np.testing.assert_array_equal(res["horizon"], pd.to_timedelta([2, 3, 4], unit="D"))
+        np.testing.assert_allclose(res["mse"], expected)
+        np.testing.assert_allclose(res["rmse"], np.sqrt(expected))
+
     def _make_cv_df(self):
         np.random.seed(42)
         ds = pd.date_range("2020-01-01", periods=20, freq="D")
