@@ -1601,8 +1601,11 @@ class Prophet:
             cols.append('floor')
         # Add in forecast components
         df2 = pd.concat((df[cols], intervals, seasonal_components), axis=1)
+        # The model is fit to y with the floor removed, so the multiplicative
+        # terms scale the trend above the floor.
         df2['yhat'] = (
-                df2['trend'] * (1 + df2['multiplicative_terms'])
+                (df2['trend'] - df['floor']) * (1 + df2['multiplicative_terms'])
+                + df['floor']
                 + df2['additive_terms']
         )
         return df2
@@ -1912,9 +1915,10 @@ class Prophet:
 
         sigma = self.params['sigma_obs'][iteration]
         noise = np.random.normal(0, sigma, df.shape[0]) * y_scale
+        floor = df['floor']
 
         return {
-            'yhat': trend * (1 + Xb_m) + Xb_a + noise,
+            'yhat': (trend - floor) * (1 + Xb_m) + floor + Xb_a + noise,
             'trend': trend
         }
 
@@ -1952,10 +1956,12 @@ class Prophet:
         sigma = self.params['sigma_obs'][iteration]
         noise_terms = np.random.normal(0, sigma, trends.shape) * cast(float, self.y_scale)
 
+        floor = cast(np.ndarray, df['floor'].values)
+
         simulations = []
         for trend, noise in zip(trends, noise_terms):
             simulations.append({
-                'yhat': trend * (1 + Xb_m) + Xb_a + noise,
+                'yhat': (trend - floor) * (1 + Xb_m) + floor + Xb_a + noise,
                 'trend': trend
             })
         return simulations

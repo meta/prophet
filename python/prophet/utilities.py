@@ -35,7 +35,8 @@ def regressor_coefficients(m: Prophet) -> pd.DataFrame:
 
     For additive regressors, the coefficient represents the incremental impact
     on `y` of a unit increase in the regressor. For multiplicative regressors,
-    the incremental impact is equal to `trend(t)` multiplied by the coefficient.
+    the incremental impact is equal to `trend(t)` multiplied by the coefficient
+    (`trend(t) - floor(t)` if the model has a floor or uses minmax scaling).
 
     Coefficients are measured on the original scale of the training data.
 
