@@ -34,6 +34,7 @@ def make_cross_validation_model():
                 "y": np.arange(10, dtype=float),
             }
         ),
+        extra_regressors={},
         seasonalities={},
         uncertainty_samples=0,
     )
@@ -278,6 +279,41 @@ class TestCrossValidation:
         df_merged = pd.merge(df_cv, ts_short, "left", on="ds")
         assert np.sum((df_merged["y_x"] - df_merged["y_y"]) ** 2) == pytest.approx(0.0)
 
+    @pytest.mark.parametrize("standardize", ["auto", True, False])
+    def test_cross_validation_regressor_scaling(self, standardize, backend):
+        # The regressor is constant, then binary, then non-binary as the window grows.
+        i = np.arange(44)
+        x = np.zeros(len(i), dtype=np.float32)
+        x[20], x[40] = 1, 2
+        df = pd.DataFrame({
+            "ds": pd.date_range("2020-01-01", periods=len(i)),
+            "y": 50 + 10 * x + 10 * np.sin(i),
+            "x": x,
+        })
+
+        def fit_model(history):
+            """Fit a fresh model on the original regressor values."""
+            model = Prophet(
+                growth="flat", weekly_seasonality=False, uncertainty_samples=0, stan_backend=backend
+            )
+            model.add_regressor("x", standardize=standardize, prior_scale=0.015)
+            return model.fit(history, seed=4321)
+
+        m = fit_model(df)
+        history = m.history.copy()
+        cutoffs = df["ds"].iloc[[19, 39, 40]].tolist()
+        cv = diagnostics.cross_validation(
+            m, horizon="3 days", cutoffs=cutoffs, extra_output_columns="x", disable_tqdm=True
+        )
+        pd.testing.assert_frame_equal(m.history, history)
+        forecasts = []
+        for cutoff in cutoffs:
+            train = df["ds"] <= cutoff
+            fold = fit_model(df[train])
+            forecasts.append(fold.predict(df[~train].head(3)))
+        columns = ["yhat", "x"]
+        np.testing.assert_allclose(cv[columns], pd.concat(forecasts)[columns], atol=1e-5)
+
     def test_cross_validation_shared_seasonality_condition(self, ts_short, backend):
         df = ts_short.copy()
         df["is_active"] = np.arange(len(df)) // 7 % 2 == 0
@@ -344,12 +380,14 @@ class TestCrossValidation:
         m.add_regressor("extra", regressor_predictor=True)
         m.fit(df)
 
+        regressor = df["extra"]
         calls = []
         original_predict = Prophet.predict
 
         def spy(self, df=None, vectorized=True):
             if getattr(self, "_regressor_name", None):
                 calls.append(self._regressor_name)
+                np.testing.assert_allclose(self.history["y"], regressor.iloc[:len(self.history)])
             return original_predict(self, df, vectorized)
 
         monkeypatch.setattr(Prophet, "predict", spy)
