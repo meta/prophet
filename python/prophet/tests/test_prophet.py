@@ -247,6 +247,57 @@ class TestProphetDataPrep:
         # Check that the scaling is the same
         assert m2.history['y_scaled'].mean() == m.history['y_scaled'].mean()
 
+    @pytest.mark.parametrize("scaling", ["absmax", "minmax"])
+    @pytest.mark.parametrize("vectorized", [True, False])
+    def test_logistic_floor_multiplicative(self, backend, scaling, vectorized):
+        """Test that multiplicative terms scale the trend above the floor, as in the model fit."""
+        t = np.arange(200)
+        df = pd.DataFrame(
+            {
+                "ds": pd.date_range("2020-01-01", periods=200, freq="D"),
+                "floor": 100.0,
+                "cap": 200.0,
+            }
+        )
+        # History that follows the model exactly, with no noise
+        df["y"] = df["floor"] + (20.0 + 0.2 * t) * (1 + 0.2 * np.sin(2 * np.pi * t / 7))
+        m = Prophet(
+            growth="logistic",
+            seasonality_mode="multiplicative",
+            weekly_seasonality=True,
+            yearly_seasonality=False,
+            daily_seasonality=False,
+            scaling=scaling,
+            uncertainty_samples=100,
+            stan_backend=backend,
+        )
+        m.fit(df)
+        fcst = m.predict(df, vectorized=vectorized)
+        assert rmse(fcst["yhat"], df["y"]) < 0.5
+        samples = m.predictive_samples(df, vectorized=vectorized)
+        assert rmse(samples["yhat"].mean(axis=1), df["y"]) < 0.5
+
+    @pytest.mark.parametrize("vectorized", [True, False])
+    def test_minmax_multiplicative(self, backend, vectorized):
+        """Test that multiplicative terms scale the trend above the minimum of y with minmax scaling."""
+        t = np.arange(200)
+        df = pd.DataFrame({"ds": pd.date_range("2020-01-01", periods=200, freq="D")})
+        df["y"] = 100.0 + (20.0 + 0.2 * t) * (1 + 0.2 * np.sin(2 * np.pi * t / 7))
+        m = Prophet(
+            seasonality_mode="multiplicative",
+            weekly_seasonality=True,
+            yearly_seasonality=False,
+            daily_seasonality=False,
+            scaling="minmax",
+            uncertainty_samples=100,
+            stan_backend=backend,
+        )
+        m.fit(df)
+        fcst = m.predict(df, vectorized=vectorized)
+        assert rmse(fcst["yhat"], df["y"]) < 3.0
+        samples = m.predictive_samples(df, vectorized=vectorized)
+        assert rmse(samples["yhat"].mean(axis=1), df["y"]) < 3.0
+
     def test_make_future_dataframe(self, daily_univariate_ts, backend):
         train = daily_univariate_ts.head(468 // 2)
         forecaster = Prophet(stan_backend=backend)
