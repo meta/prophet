@@ -125,6 +125,30 @@ class TestProphetFitPredictDefault:
         assert forecaster.params is not None
         assert forecaster.n_changepoints == 0
 
+    @pytest.mark.parametrize(
+        "component", ["trend_only", "regressor", "holiday", "changepoint"]
+    )
+    def test_fit_predict_mcmc_single_column(self, daily_univariate_ts, backend, component):
+        """delta and beta should be matrices even when they have one column."""
+        df = daily_univariate_ts.head(60).copy()
+        df["x"] = np.sin(np.arange(60))
+        kwargs = {"n_changepoints": 5, "weekly_seasonality": False}
+        if component == "holiday":
+            kwargs["holidays"] = pd.DataFrame({"ds": [df["ds"].iloc[30]], "holiday": "event"})
+        elif component == "changepoint":
+            kwargs.update(n_changepoints=1, weekly_seasonality=True)
+        forecaster = Prophet(mcmc_samples=20, stan_backend=backend, **kwargs)
+        if component == "regressor":
+            forecaster.add_regressor("x")
+        forecaster.fit(df, chains=2, show_progress=False, seed=1237861298)
+        n_features = 6 if component == "changepoint" else 1
+        assert forecaster.params["k"].shape == (20,)
+        assert forecaster.params["beta"].shape == (20, n_features)
+        assert forecaster.params["delta"].shape == (20, forecaster.n_changepoints)
+        for vectorized in [True, False]:
+            fcst = forecaster.predict(df, vectorized=vectorized)
+            assert fcst[["yhat", "yhat_lower", "yhat_upper"]].notnull().all(axis=None)
+
     def test_fit_changepoint_not_in_history(self, daily_univariate_ts, backend):
         train = daily_univariate_ts[
             (daily_univariate_ts["ds"] < "2013-01-01") | (daily_univariate_ts["ds"] > "2014-01-01")
