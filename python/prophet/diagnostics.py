@@ -179,6 +179,18 @@ def cross_validation(
         raise Exception('Model has not been fit. Fitting the model provides contextual parameters for cross validation.')
 
     df = model.history.copy().reset_index(drop=True)
+    # Fit and predict each fold on the original scale, including regressor predictors.
+    for name, props in model.extra_regressors.items():
+        mu, std = props['mu'], props['std']
+        if mu == 0 and std == 1:
+            continue
+        scaled = df[name]
+        df[name] = scaled * std + mu
+        # Recover exact 0s and 1s for binary detection, even with float32 inputs.
+        binary = (pd.Series([0, 1], dtype=scaled.dtype) - mu) / std
+        for value, encoded in enumerate(binary):
+            df.loc[scaled == encoded, name] = value
+
     horizon = pd.Timedelta(horizon)
     predict_columns = ['ds', 'yhat']
 
@@ -400,7 +412,9 @@ def prophet_copy(m: _ModelT, cutoff: pd.Timestamp | None = None) -> _ModelT:
         ),
         scaling=m.scaling,
     )
-    m2.extra_regressors = deepcopy(m.extra_regressors)
+    # Copy settings only. A constant or binary fold may skip standardization.
+    for name, props in m.extra_regressors.items():
+        m2.extra_regressors[name] = deepcopy(dict(props, mu=0., std=1., predictor=None))
     m2.seasonalities = deepcopy(m.seasonalities)
     m2.country_holidays = deepcopy(m.country_holidays)
     m2.fit_kwargs = deepcopy(m.fit_kwargs)
