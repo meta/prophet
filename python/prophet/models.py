@@ -214,12 +214,10 @@ class CmdStanPyBackend(IStanBackend):
         params = self.stan_to_dict_numpy(self.stan_fit.column_names, res)
 
         for par in params:
-            s = params[par].shape
-            if s[1] == 1:
-                params[par] = params[par].reshape((s[0],))
-
-            if par in ['delta', 'beta'] and len(s) < 2:
-                params[par] = params[par].reshape((-1, 1))
+            # delta and beta are matrices with one row per draw, even when they
+            # only have one column. The scalar parameters become 1d arrays.
+            if par not in ['delta', 'beta'] and params[par].shape[1] == 1:
+                params[par] = params[par].reshape((-1,))
 
         return params
 
