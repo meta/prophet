@@ -926,9 +926,9 @@ def plot_components_plotly(
     for mode in ['additive', 'multiplicative']:
         if regressors[mode] and 'extra_regressors_{}'.format(mode) in fcst:
             components['extra_regressors_{}'.format(mode)] = get_forecast_component_plotly_props(
-                m, fcst, 'extra_regressors_{}'.format(mode))
+                m, fcst, 'extra_regressors_{}'.format(mode), uncertainty)
     for seasonality in m.seasonalities:
-        components[seasonality] = get_seasonality_plotly_props(m, seasonality)
+        components[seasonality] = get_seasonality_plotly_props(m, seasonality, uncertainty)
 
     # Create Plotly subplot figure and add the components to it
     fig = make_subplots(rows=len(components), cols=1, print_grid=False)
