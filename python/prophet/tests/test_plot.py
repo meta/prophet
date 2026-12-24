@@ -14,6 +14,7 @@ from prophet.plot import (
     _seasonality_plot_data,
     get_forecast_component_plotly_props,
     get_seasonality_plotly_props,
+    plot_components_plotly,
     plot_forecast_component,
     plot_plotly,
     plot_seasonality,
@@ -152,6 +153,28 @@ class TestPlotPlotly:
         changepoint_traces = [trace for trace in fig.data if trace.mode == "markers" and not trace.name]
         assert len(changepoint_traces) == 1
         np.testing.assert_array_equal(pd.to_datetime(changepoint_traces[0].x), m.changepoints)
+
+
+class TestPlotComponentsPlotly:
+    def test_uncertainty_applies_to_every_component(self, daily_univariate_ts, backend):
+        pytest.importorskip("plotly")
+        # Component intervals only have a width, and so are only drawn, with MCMC samples.
+        history = _add_columns(daily_univariate_ts.iloc[:100])
+        history["z"] = np.cos(np.arange(len(history)))
+        m = Prophet(mcmc_samples=100, holidays=HOLIDAYS, stan_backend=backend)
+        m.add_regressor("x")
+        m.add_regressor("z", mode="multiplicative")
+        m.fit(history, seed=1237861298, chains=1, show_progress=False)
+        fcst = m.predict(history)
+
+        components = {*_forecast_components(fcst), "weekly"}
+        assert len(components) == 5
+        intervals = {name + bound for name in components for bound in ["_lower", "_upper"]}
+
+        fig = plot_components_plotly(m, fcst, uncertainty=True)
+        assert {trace.name for trace in fig.data} == components | intervals
+        fig = plot_components_plotly(m, fcst, uncertainty=False)
+        assert {trace.name for trace in fig.data} == components
 
 
 class TestSeasonalityPlotData:
