@@ -190,3 +190,30 @@ class TestSerialize:
             future = m.make_future_dataframe(10)
             fcst = m.predict(future)
             assert fcst["yhat"].values[-1] == pytest.approx(pred_val)
+
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            {"holidays": pd.DataFrame({"ds": ["2012-12-25"], "holiday": "xmas"})},
+            {"changepoints": pd.date_range("2012-06-01", periods=2, freq="30D")},
+            {"changepoint_range": (pd.Timestamp("2012-06-01"), pd.Timestamp("2012-09-01"))},
+        ],
+        ids=["holidays", "changepoints", "changepoint_range"],
+    )
+    def test_serialize_regressor_predictor_arguments(self, spec, daily_univariate_ts, backend):
+        df = daily_univariate_ts.copy()
+        df["extra"] = np.linspace(0, 1, len(df))
+        m = Prophet(stan_backend=backend)
+        m.add_regressor("extra", regressor_predictor=spec)
+        m.fit(df)
+
+        m2 = model_from_json(model_to_json(m))
+
+        # The restored arguments must build the same predictor again, as
+        # cross_validation does.
+        spec2 = m2.extra_regressors["extra"]["predictor_spec"]
+        refit = Prophet(stan_backend=backend, **spec2).fit(df[["ds", "y"]])
+        expected = Prophet(stan_backend=backend, **spec).fit(df[["ds", "y"]])
+        pd.testing.assert_series_equal(refit.changepoints, expected.changepoints)
+        if "holidays" in spec:
+            pd.testing.assert_frame_equal(refit.holidays, expected.holidays, check_dtype=False)
