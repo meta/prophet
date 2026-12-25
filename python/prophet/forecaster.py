@@ -2300,6 +2300,7 @@ class Prophet:
             if freq is None:
                 raise Exception('Unable to infer `freq`')
         last_date = self.history_dates.max()
+        periods = int(periods)  # Avoid overflowing a NumPy integer when adding the extra period.
         dates = pd.date_range(
             start=last_date,
             periods=periods + 1,  # An extra in case we include start

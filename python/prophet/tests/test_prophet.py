@@ -264,6 +264,13 @@ class TestProphetDataPrep:
         with pytest.raises(ValueError, match='periods must be a non-negative integer'):
             forecaster.make_future_dataframe(periods=-1)
 
+    @pytest.mark.parametrize("periods", [np.int8(127), np.uint8(255)])
+    def test_make_future_dataframe_numpy_integer_limit(self, periods, daily_univariate_ts, backend):
+        forecaster = Prophet(stan_backend=backend).fit(daily_univariate_ts.head(10))
+        future = forecaster.make_future_dataframe(periods=periods, include_history=False)
+        expected = forecaster.make_future_dataframe(periods=int(periods), include_history=False)
+        pd.testing.assert_frame_equal(future, expected)
+
     def test_make_future_dataframe_include_history(self, daily_univariate_ts, backend):
         train = daily_univariate_ts.head(468 // 2).copy()
         #cover history with NAs
