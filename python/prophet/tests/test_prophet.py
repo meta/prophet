@@ -419,6 +419,30 @@ class TestProphetTrendComponent:
         y = model.piecewise_logistic(t, cap, deltas, k, m, changepoint_ts)
         assert (y - y_true).sum() == pytest.approx(0.0, abs=1e-5)
 
+    @pytest.mark.parametrize("n_samples", [1, 20])
+    @pytest.mark.parametrize(
+        "t_time", [np.array([1.01]), np.arange(1.01, 1.3, 0.01), np.array([1.01, 1.02, 1.05, 1.3])]
+    )
+    @pytest.mark.parametrize("changepoints_t", [[], [0.4], [0.0, 0.2, 0.5, 0.99]])
+    def test_logistic_uncertainty_matches_piecewise_logistic(self, changepoints_t, t_time, n_samples, backend):
+        """The vectorized trends must be the same as evaluating each sample with piecewise_logistic."""
+        model = Prophet(growth="logistic", stan_backend=backend)
+        model.changepoints_t = np.array(changepoints_t)
+        k, m, single_diff = 2.0, 0.3, 0.01
+        deltas = np.array([0.5, -0.8, 0.3, 0.6])[: len(changepoints_t)]
+        cap = np.linspace(1.0, 1.5, len(t_time))
+        np.random.seed(0)
+        mat = model._make_trend_shift_matrix(0.2, 0.3, len(t_time), n_samples)
+        actual = model._logistic_uncertainty(mat, deltas, k, m, cap, t_time, len(t_time), single_diff)
+
+        hist_mat, hist_time = model._make_historical_mat_time(
+            deltas, model.changepoints_t, t_time, n_samples, single_diff
+        )
+        all_deltas = np.hstack([hist_mat, mat])
+        all_time = np.concatenate([hist_time, t_time])
+        trends = np.array([model.piecewise_logistic(t_time, cap, row, k, m, all_time) for row in all_deltas])
+        np.testing.assert_allclose(actual, trends - trends.mean(axis=0), rtol=0, atol=1e-12)
+
     def test_flat_trend(self, backend):
         model = Prophet(stan_backend=backend)
         t = np.arange(11)
