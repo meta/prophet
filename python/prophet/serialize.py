@@ -39,6 +39,29 @@ NP_ARRAY: Final[list[str]] = ["changepoints_t"]
 ORDEREDDICT: Final[list[str]] = ["seasonalities", "extra_regressors"]
 
 
+def _predictor_spec_to_dict(spec: dict[str, Any]) -> dict[str, Any]:
+    """Make the Prophet arguments in a regressor predictor_spec JSON-safe."""
+    spec = dict(spec)
+    if spec.get('holidays') is not None:
+        spec['holidays'] = spec['holidays'].to_json(orient='table', index=False)
+    if spec.get('changepoints') is not None:
+        spec['changepoints'] = [str(pd.Timestamp(d)) for d in spec['changepoints']]
+    if isinstance(spec.get('changepoint_range'), tuple):
+        spec['changepoint_range'] = [str(d) for d in spec['changepoint_range']]
+    return spec
+
+
+def _predictor_spec_from_dict(spec: dict[str, Any]) -> dict[str, Any]:
+    """Reverse _predictor_spec_to_dict."""
+    if isinstance(spec.get('holidays'), str):
+        spec['holidays'] = pd.read_json(
+            StringIO(spec['holidays']), typ='frame', orient='table'
+        )
+    if isinstance(spec.get('changepoint_range'), list):
+        spec['changepoint_range'] = tuple(spec['changepoint_range'])
+    return spec
+
+
 def model_to_dict(model: Prophet) -> dict[str, Any]:
     """Convert a Prophet model to a dictionary suitable for JSON serialization.
 
@@ -92,6 +115,10 @@ def model_to_dict(model: Prophet) -> dict[str, Any]:
                     k: v for k, v in props.items() if k != 'predictor'
                 })
                 predictor = props.get('predictor')
+                if props_copy.get('predictor_spec'):
+                    props_copy['predictor_spec'] = _predictor_spec_to_dict(
+                        props_copy['predictor_spec']
+                    )
                 props_copy['predictor'] = (
                     model_to_dict(predictor)
                     if predictor is not None else None
@@ -209,6 +236,8 @@ def model_from_dict(model_dict: dict[str, Any]) -> Prophet:
             od[key] = unordered_dict[key]
         if attribute == 'extra_regressors':
             for name, props in od.items():
+                if props.get('predictor_spec'):
+                    props['predictor_spec'] = _predictor_spec_from_dict(props['predictor_spec'])
                 predictor = props.get('predictor')
                 if isinstance(predictor, dict):
                     props['predictor'] = model_from_dict(predictor)
