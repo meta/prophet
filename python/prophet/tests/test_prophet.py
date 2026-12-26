@@ -1059,6 +1059,21 @@ class TestProphetHolidays:
         future = model.make_future_dataframe(periods=60, include_history=False)
         model.predict(future)
 
+    def test_country_holidays_share_custom_prior_scale(self, daily_univariate_ts, backend):
+        holidays = pd.DataFrame(
+            {
+                "ds": pd.to_datetime(["2012-12-25"]),
+                "holiday": ["Christmas Day"],
+                "prior_scale": [0.5],
+            }
+        )
+        model = Prophet(holidays=holidays, uncertainty_samples=0, stan_backend=backend)
+        model.add_country_holidays(country_name="US")
+        model.fit(daily_univariate_ts)
+        _, prior_scales, component_cols, _ = model.make_all_seasonality_features(model.history)
+        used = {ps for ps, flag in zip(prior_scales, component_cols["Christmas Day"]) if flag}
+        assert used == {0.5}
+
     def test_subdaily_holidays(self, subdaily_univariate_ts, backend):
         holidays = pd.DataFrame(
             {

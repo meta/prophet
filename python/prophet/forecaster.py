@@ -638,6 +638,17 @@ class Prophet:
             country_holidays_df = make_holidays_df(
                 year_list=year_list, country=self.country_holidays
             )
+            if self.holidays is not None and 'prior_scale' in self.holidays:
+                # A country holiday merged with a custom one of the same name
+                # takes its prior_scale.
+                custom_scales = (
+                    self.holidays.dropna(subset=['prior_scale'])
+                    .drop_duplicates('holiday')
+                    .set_index('holiday')['prior_scale']
+                )
+                country_holidays_df['prior_scale'] = (
+                    country_holidays_df['holiday'].map(custom_scales)
+                )
             all_holidays = pd.concat((all_holidays, country_holidays_df),
                                      sort=False)
             all_holidays.reset_index(drop=True, inplace=True)
