@@ -6,6 +6,7 @@
 import numpy as np
 
 from prophet import Prophet
+from prophet.make_holidays import get_holiday_names, make_holidays_df
 from prophet.utilities import regressor_coefficients
 
 
@@ -25,3 +26,10 @@ class TestUtilities:
         # No MCMC sampling, so lower and upper should be the same as mean
         assert np.array_equal(coefs["coef_lower"].values, coefs["coef"].values)
         assert np.array_equal(coefs["coef_upper"].values, coefs["coef"].values)
+
+
+def test_get_holiday_names_splits_shared_dates():
+    # Haiti has holidays which only occur together with another one
+    names = get_holiday_names("HT")
+    years = list(range(1995, 2045))
+    assert set(make_holidays_df(years, "HT")["holiday"]) <= names

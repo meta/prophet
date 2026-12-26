@@ -45,7 +45,9 @@ def get_holiday_names(country: str) -> set[str]:
     A set of all possible holiday names of given country
     """
     country_holidays = get_country_holidays_class(country)
-    return set(country_holidays(language="en_US", years=np.arange(1995, 2045)).values())
+    calendar = country_holidays(language="en_US", years=np.arange(1995, 2045))
+    # a date can have several holidays, which `values()` joins into one string
+    return {name for date in calendar for name in calendar.get_list(date)}
 
 
 def make_holidays_df(
