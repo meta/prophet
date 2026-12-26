@@ -374,6 +374,24 @@ class TestCrossValidation:
         assert ((df_cv1["y"] - df_cv2["y"]) ** 2).sum() == pytest.approx(0.0)
         assert ((df_cv1["yhat"] - df_cv2["yhat"]) ** 2).sum() == pytest.approx(0.0)
 
+    @pytest.mark.parametrize("horizon", ["0 days", "-1 day"])
+    def test_nonpositive_horizon_raises(self, horizon):
+        m = make_cross_validation_model()
+
+        # A negative horizon can move the cutoff back to its starting point
+        # when filling a gap. Use a longer period so a regression cannot hang.
+        with pytest.raises(ValueError, match="horizon must be positive"):
+            diagnostics.generate_cutoffs(
+                m.history, pd.Timedelta(horizon), pd.Timedelta("3 days"), pd.Timedelta("2 days")
+            )
+
+    @pytest.mark.parametrize("cutoffs", [None, [pd.Timestamp("2020-01-05")]])
+    def test_cross_validation_nonpositive_horizon_raises(self, cutoffs):
+        m = make_cross_validation_model()
+
+        with pytest.raises(ValueError, match="horizon must be positive"):
+            diagnostics.cross_validation(m, horizon="-1 day", cutoffs=cutoffs)
+
     @pytest.mark.parametrize("period", ["0 days", "-7 days"])
     def test_cross_validation_nonpositive_period_raises(self, period):
         """A non-positive period must not be accepted.
