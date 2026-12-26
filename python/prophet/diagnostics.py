@@ -57,6 +57,11 @@ if TYPE_CHECKING:
 logger: logging.Logger = logging.getLogger('prophet')
 
 
+def _validate_horizon(horizon: pd.Timedelta) -> None:
+    if pd.isna(horizon) or horizon <= pd.Timedelta(0):
+        raise ValueError('horizon must be positive.')
+
+
 def generate_cutoffs(
     df: pd.DataFrame,
     horizon: pd.Timedelta,
@@ -76,6 +81,9 @@ def generate_cutoffs(
     -------
     list of pd.Timestamp
     """
+    # When a window is empty, subtracting a negative horizon from the
+    # closest date can restore the previous cutoff, even with a positive period.
+    _validate_horizon(horizon)
     # Each pass subtracts `period` from the cutoff, so anything but a positive
     # period leaves it where it was and the loop below never terminates.
     if period <= pd.Timedelta(0):
@@ -209,6 +217,7 @@ def cross_validation(
         # Compute Cutoffs
         cutoffs = generate_cutoffs(df, horizon, initial, period)
     else:
+        _validate_horizon(horizon)
         # add validation of the cutoff to make sure that the min cutoff is strictly greater than the min date in the history
         if min(cutoffs) <= df['ds'].min():
             raise ValueError("Minimum cutoff value is not strictly greater than min date in history")
