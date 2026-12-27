@@ -3,12 +3,16 @@
 # This source code is licensed under the MIT license found in the
 # LICENSE file in the root directory of this source tree.
 
+import warnings
+from unittest.mock import MagicMock, patch
+
 import numpy as np
 import pandas as pd
 import pytest
 import logging
 
 from prophet import Prophet, diagnostics
+from prophet.forecaster import StanBackendEnum
 from prophet.utilities import warm_start_params
 
 
@@ -418,6 +422,53 @@ class TestProphetTrendComponent:
         cap = cap[8:]
         y = model.piecewise_logistic(t, cap, deltas, k, m, changepoint_ts)
         assert (y - y_true).sum() == pytest.approx(0.0, abs=1e-5)
+
+    def test_piecewise_logistic_extreme_values_no_overflow(self):
+        t = np.array([1.0, 2.0, 2.5, 3.0, 4.0])
+        cap = np.full(5, 20000.0)
+        deltas = np.zeros(1)
+        changepoint_ts = np.array([0.5])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", RuntimeWarning)
+            y = Prophet.piecewise_logistic(t, cap, deltas, 1000.0, 2.5, changepoint_ts)
+            y_series = Prophet.piecewise_logistic(
+                t, pd.Series(cap, index=[10, 20, 30, 40, 50]), deltas, 1000.0, 2.5, changepoint_ts
+            )
+        runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+        assert runtime_warnings == []
+        assert np.all(np.isfinite(y))
+        np.testing.assert_allclose(y, [0.0, 0.0, 10000.0, 20000.0, 20000.0], atol=1e-12)
+        assert isinstance(y_series, pd.Series)
+        assert list(y_series.index) == [10, 20, 30, 40, 50]
+        np.testing.assert_allclose(y_series.to_numpy(), y)
+
+    def test_logistic_uncertainty_extreme_values_no_overflow(self):
+        with patch.object(StanBackendEnum, "get_backend_class", return_value=MagicMock):
+            model = Prophet(growth="logistic", stan_backend="CMDSTANPY")
+        model.changepoints_t = np.linspace(0.1, 0.8, 5)
+        t_time = np.linspace(1.01, 1.25, 90)
+        cap = np.full(90, 20000.0)
+        mat = np.zeros((4, 90))
+        mat[0, 0] = 2.0
+        mat[1, 0] = -2.0
+        deltas = np.zeros(5)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", RuntimeWarning)
+            res = model._logistic_uncertainty(
+                mat=mat,
+                deltas=deltas,
+                k=10.0,
+                m=94.262067,
+                cap=cap,
+                t_time=t_time,
+                n_length=90,
+                single_diff=t_time[1] - t_time[0],
+            )
+        runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+        assert runtime_warnings == []
+        assert res.shape == (4, 90)
+        assert np.all(np.isfinite(res))
+        np.testing.assert_allclose(res.mean(axis=0), 0.0, atol=1e-12)
 
     def test_flat_trend(self, backend):
         model = Prophet(stan_backend=backend)
