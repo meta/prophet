@@ -208,6 +208,42 @@ def rolling_median_by_h(x: np.ndarray, h: np.ndarray, w: int, name: str) -> pd.D
     -------
     Dataframe with columns horizon and name, the rolling median of x.
     """
+    # performance_metrics sorts by horizon. At each group's last row the
+    # window contains the last w observations, or the entire group if larger.
+    values = np.asarray(x)
+    horizons = np.asarray(h)
+    if (
+        0 < w <= len(values)
+        and values.shape == horizons.shape
+        and values.dtype.kind == 'f'
+        and values.dtype.itemsize <= 8
+        and pd.Index(horizons).is_monotonic_increasing
+    ):
+        ends = np.flatnonzero(np.r_[horizons[1:] != horizons[:-1], True])
+        sizes = np.diff(ends, prepend=-1)
+        valid = ends >= w - 1
+        ends, sizes = ends[valid], sizes[valid]
+        # The original group-to-list conversion yields Python floats.
+        values = values.astype(np.float64, copy=False)
+        if w == 1:
+            medians = values[ends]
+        elif w * len(ends) <= len(values):
+            # A few wide groups cost less to slice than to roll over every row.
+            medians = np.full(len(ends), np.nan)
+        else:
+            medians = pd.Series(values).rolling(w).median().to_numpy()[ends]
+        # pandas excludes infinities from rolling windows. Use NumPy for
+        # windows with missing or infinite errors and for oversized groups.
+        for i in np.flatnonzero((sizes > w) | np.isnan(medians)):
+            stop = ends[i] + 1
+            medians[i] = np.median(values[stop - max(w, sizes[i]):stop])
+        # Construct time horizons from pandas scalars as in the grouped path.
+        # pandas 2 and 3 infer different resolutions for subsecond units.
+        result_h = horizons[ends]
+        if result_h.dtype.kind in 'mM':
+            return pd.DataFrame({'horizon': pd.Index(result_h).tolist(), name: medians})
+        return pd.DataFrame({'horizon': result_h, name: medians})
+
     # Aggregate over h
     df = pd.DataFrame({'x': x, 'h': h})
     grouped = df.groupby('h')
