@@ -74,6 +74,34 @@ class TestRollingMedianByH:
         assert np.allclose(np.array([7.0]), df["horizon"].values)
         assert np.allclose(np.array([4.5]), df["x"].values)
 
+    def test_partial_group_and_oversized_group(self):
+        # The first output takes only the last two values from horizon 1.
+        # The last output takes all five values from horizon 3.
+        x = np.array([90., 6., 2., 10., 7., 4., 5., 9., 3., 8.])
+        h = np.repeat([1, 2, 3], [3, 2, 5])
+        result = metrics.rolling_median_by_h(x, h, w=4, name="x")
+        assert result["horizon"].tolist() == [2, 3]
+        assert result["x"].tolist() == [6.5, 5.0]
+
+    def test_wide_float32_group_averages_in_double_precision(self):
+        x = np.array([1, 2, 3, 4], dtype=np.float32)
+        x[2] = np.nextafter(x[1], x[3])
+        result = metrics.rolling_median_by_h(x, np.ones(4), w=2, name="x")
+        assert result["x"].tolist() == [np.median(x.tolist())]
+
+    def test_timedelta_horizons_match_grouped_resolution(self):
+        h = np.arange(4).astype("timedelta64[ms]")
+        result = metrics.rolling_median_by_h(np.arange(4, dtype=float), h, w=2, name="x")
+        expected = pd.DataFrame({"horizon": list(pd.Index(h[1:])), "x": [0.5, 1.5, 2.5]})
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_zero_targets_keep_infinite_and_missing_errors(self):
+        x = np.array([1., np.inf, 3., np.inf, np.nan, 0., 4., 5.])
+        h = pd.to_timedelta(np.arange(len(x)), unit="h")
+        result = metrics.rolling_median_by_h(x, h, w=3, name="x")
+        np.testing.assert_array_equal(result["horizon"], h[2:])
+        np.testing.assert_array_equal(result["x"], [3., np.inf, np.nan, np.nan, np.nan, 4.])
+
 
 class TestMetricsRegistered:
     def test_all_registered(self):
