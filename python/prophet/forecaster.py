@@ -1635,6 +1635,12 @@ class Prophet:
         return k_t * t + m_t
 
     @staticmethod
+    def _sigmoid(x: np.ndarray) -> np.ndarray:
+        """Evaluate the logistic sigmoid without overflowing exp."""
+        z = np.exp(-np.abs(x))
+        return np.where(x >= 0, 1.0, z) / (1.0 + z)
+
+    @staticmethod
     def piecewise_logistic(
         t: np.ndarray,
         cap: np.ndarray | pd.Series,
@@ -1676,7 +1682,7 @@ class Prophet:
             indx = t >= t_s
             k_t[indx] += deltas[s]
             m_t[indx] += gammas[s]
-        return cap / (1 + np.exp(-k_t * (t - m_t)))
+        return cap * Prophet._sigmoid(k_t * (t - m_t))
 
     @staticmethod
     def flat_trend(
@@ -2220,7 +2226,7 @@ class Prophet:
         # the data before the -n_length is the historical values, which are not needed, so cut the last n_length
         k_t = (mat.cumsum(axis=1) + k)[:, -n_length:]
         m_t = (gammas.cumsum(axis=1) + m)[:, -n_length:]
-        sample_trends = cap / (1 + np.exp(-k_t * (t_time - m_t)))
+        sample_trends = cap * self._sigmoid(k_t * (t_time - m_t))
         # remove the mean because we only need width of the uncertainty centered around 0
         # we will add the width to the main forecast - yhat (which is the mean) - later
         return sample_trends - sample_trends.mean(axis=0)
