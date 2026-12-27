@@ -441,7 +441,23 @@ class Prophet:
                 )
             df['cap_scaled'] = (df['cap'] - df['floor']) / self.y_scale  # pyrefly:ignore[unsupported-operation]
 
-        df['t'] = (df['ds'] - self.start) / self.t_scale  # pyrefly:ignore[unsupported-operation]
+        try:
+            df['t'] = (df['ds'] - self.start) / self.t_scale  # pyrefly:ignore[unsupported-operation]
+        except (OverflowError, pd.errors.OutOfBoundsTimedelta):
+            # Valid timestamps can be farther apart than timedelta64[ns].
+            # Python datetime supports the wider span; keep the extra
+            # nanoseconds for nearby dates in the same prediction frame.
+            start, scale = self.start, self.t_scale
+            assert start is not None and scale is not None
+            start_datetime = start.to_pydatetime(warn=False)
+            scale_seconds = scale / pd.Timedelta(seconds=1)
+            df['t'] = [
+                (
+                    (date.to_pydatetime(warn=False) - start_datetime).total_seconds()
+                    + (date.nanosecond - start.nanosecond) / 1e9
+                ) / scale_seconds
+                for date in df['ds']
+            ]
         if 'y' in df:
             df['y_scaled'] = (df['y'] - df['floor']) / self.y_scale  # pyrefly:ignore[unsupported-operation]
 

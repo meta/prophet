@@ -106,6 +106,41 @@ class TestProphetFitPredictDefault:
         result = forecaster.predict(future)
         assert (future.ds == result.ds).all()
 
+    @pytest.mark.parametrize(
+        "start,distant",
+        [("1850-01-01", "2210-01-01"), ("2200-01-01", "1840-01-01")],
+    )
+    def test_fit_predict_beyond_nanosecond_timedelta_range(self, backend, start, distant):
+        dates = pd.date_range(start, periods=30, freq="D").astype("datetime64[ns]")
+        train = pd.DataFrame({"ds": dates, "y": np.arange(len(dates), dtype=float)})
+        forecaster = Prophet(
+            stan_backend=backend,
+            n_changepoints=0,
+            yearly_seasonality=False,
+            weekly_seasonality=False,
+            daily_seasonality=False,
+            uncertainty_samples=0,
+        ).fit(train)
+        near = dates[0] + pd.Timedelta(1, unit="ns")
+        far = pd.Timestamp(distant)
+        # Both dates fit a nanosecond timestamp, but the distant date's
+        # offset from the training start exceeds a nanosecond timedelta.
+        future = pd.DataFrame(
+            {"ds": pd.DatetimeIndex([near, far]).astype("datetime64[ns]")}
+        )
+        expected_far = (
+            far.to_pydatetime() - dates[0].to_pydatetime()
+        ).days / (len(dates) - 1)
+        expected_near = 1 / pd.Timedelta(days=len(dates) - 1).value
+
+        forecast = forecaster.predict(future)
+        assert forecast["ds"].tolist() == sorted([near, far])
+        assert np.isfinite(forecast["yhat"]).all()
+
+        prepared = forecaster.setup_dataframe(future.copy()).set_index("ds")
+        assert prepared.loc[far, "t"] == pytest.approx(expected_far)
+        assert prepared.loc[near, "t"] == pytest.approx(expected_near, abs=0.0)
+
     def test_fit_predict_no_changepoints(self, daily_univariate_ts, backend):
         test_days = daily_univariate_ts.shape[0] // 2
         train, future = train_test_split(daily_univariate_ts, test_days)
