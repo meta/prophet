@@ -258,7 +258,8 @@ def mse(df: pd.DataFrame, w: int) -> pd.DataFrame:
     -------
     Dataframe with columns horizon and mse.
     """
-    se = (df['y'] - df['yhat']) ** 2
+    # Squaring in the residual dtype can overflow before aggregation.
+    se = (df['y'] - df['yhat']).astype(np.float64) ** 2
     if w < 0:
         return pd.DataFrame({'horizon': df['horizon'], 'mse': se})
     return rolling_mean_by_h(
