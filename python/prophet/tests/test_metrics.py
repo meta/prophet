@@ -128,6 +128,25 @@ class TestPerformanceMetrics:
         assert res is not None
         np.testing.assert_array_equal(np.sort(res["mae"]), expected_mae)
 
+    @pytest.mark.parametrize("rolling_window", [-1, 1])
+    @pytest.mark.parametrize(("dtype", "error"), [
+        ("int32", 50_000),
+        ("int64", 4_000_000_000),
+        ("float32", 1e20),
+    ])
+    def test_squared_error_overflow(self, dtype, error, rolling_window):
+        cutoff = pd.date_range("2020-01-01", periods=2)
+        df = pd.DataFrame({
+            "cutoff": cutoff,
+            "ds": cutoff + pd.Timedelta(days=1),
+            "y": np.array([error, error], dtype=dtype),
+            "yhat": np.array([0, 0], dtype=dtype),
+        })
+        res = metrics.performance_metrics(df, metrics=["mse", "rmse"], rolling_window=rolling_window)
+        assert res is not None
+        np.testing.assert_allclose(res["mse"], float(error) ** 2)
+        np.testing.assert_allclose(res["rmse"], error)
+
     def test_all_metrics(self):
         df = self._make_cv_df()
         res = metrics.performance_metrics(df, rolling_window=-1)
