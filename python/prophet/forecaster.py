@@ -476,7 +476,13 @@ class Prophet:
                 self.y_scale = float((df['y']).abs().max())
             elif self.scaling == "minmax":
                 self.y_min = df['y'].min()
-                self.y_scale =  float(df['y'].max() - self.y_min)
+                y_max = df['y'].max()
+                # The same floor is subtracted from every target in setup_dataframe.
+                # Promote only overflowing ranges to preserve small differences at large offsets.
+                if (isinstance(self.y_min, np.signedinteger)
+                        and int(y_max) - int(self.y_min) > np.iinfo(self.y_min).max):
+                    self.y_min = float(self.y_min)
+                self.y_scale = float(y_max - self.y_min)
         if self.y_scale == 0:
             self.y_scale = 1.0
 
