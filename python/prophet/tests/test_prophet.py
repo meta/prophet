@@ -189,6 +189,22 @@ class TestProphetFitPredictDefault:
 
 
 class TestProphetDataPrep:
+    @pytest.mark.parametrize(
+        "values",
+        [
+            np.array([-30000, 0, 30000], dtype=np.int16),
+            np.array([-(2**62), 0, 2**62], dtype=np.int64),
+            np.array([2**60, 2**60 + 1, 2**60 + 2], dtype=np.int64),
+        ],
+    )
+    def test_minmax_integer_range(self, backend, values):
+        df = pd.DataFrame({"ds": pd.date_range("2025-01-01", periods=3), "y": values})
+        m = Prophet(scaling="minmax", stan_backend=backend)
+        history = m.setup_dataframe(df, initialize_scales=True)
+
+        assert m.y_scale == int(values[-1]) - int(values[0])
+        np.testing.assert_allclose(history["y_scaled"], [0, 0.5, 1])
+
     def test_setup_dataframe(self, daily_univariate_ts, backend):
         """Test that the columns 't' and 'y_scaled' are added to the dataframe."""
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
