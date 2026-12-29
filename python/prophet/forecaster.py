@@ -853,6 +853,9 @@ class Prophet:
                 continue
             if name not in df:
                 df[name] = np.nan
+            elif pd.api.types.is_integer_dtype(df[name]) or pd.api.types.is_bool_dtype(df[name]):
+                # Regressor forecasts can be fractional even for counts and indicators.
+                df[name] = df[name].astype(float)
             future_mask = (
                 df['ds'] > last_history_date
                 if last_history_date is not None

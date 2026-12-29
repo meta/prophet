@@ -1258,6 +1258,19 @@ class TestProphetRegressors:
         assert fcst.shape[0] == 5
         assert any(call == "extra" for call in calls)
 
+    @pytest.mark.parametrize("dtype", ["int64", "bool"])
+    def test_regressor_predictor_with_discrete_values(self, backend, dtype):
+        df = self._make_regressor_df()
+        df["reg"] = (df["reg"] > df["reg"].median()).astype(dtype)
+        m = Prophet(uncertainty_samples=0, stan_backend=backend)
+        m.add_regressor("reg", regressor_predictor=True)
+        m.fit(df.iloc[:70])
+
+        # Keep observed values for the history and predict the future rows.
+        future = df.iloc[60:][["ds", "reg"]]
+        expected = m.predict(future.astype({"reg": float}))
+        pd.testing.assert_frame_equal(m.predict(future), expected)
+
     def test_regressor_predictor_with_unsorted_dates(self, backend):
         df = self._make_regressor_df()
         m = Prophet(uncertainty_samples=50, stan_backend=backend)
