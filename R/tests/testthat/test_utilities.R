@@ -46,3 +46,23 @@ test_that("regressor_coefficients_with_uncertainty", {
   expect_true(all(coefs[, "coef_lower"] < coefs[, "coef"]))
   expect_true(all(coefs[, "coef_upper"] > coefs[, "coef"]))
 })
+
+test_that("regressor_coefficients_original_scale", {
+  # Two samples of two regressors with different standard deviations
+  m <- list(
+    extra_regressors = list(
+      add = list(mode = "additive", mu = 1, std = 2),
+      mult = list(mode = "multiplicative", mu = 3, std = 5)
+    ),
+    train.component.cols = data.frame(add = c(1, 0), mult = c(0, 1)),
+    params = list(beta = matrix(c(0.1, 0.3, 0.5, 1.5), nrow = 2)),
+    y.scale = 100,
+    interval.width = 0.8
+  )
+  coefs <- regressor_coefficients(m)
+
+  # Additive: beta * y.scale / std. Multiplicative: beta / std.
+  expect_equal(coefs[, "coef"], c(10, 0.2))
+  expect_equal(coefs[, "coef_lower"], c(6, 0.12))
+  expect_equal(coefs[, "coef_upper"], c(14, 0.28))
+})
