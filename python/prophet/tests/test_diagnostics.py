@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from prophet import Prophet, diagnostics
+from prophet.serialize import model_from_json, model_to_json
 
 
 @pytest.fixture(scope="module")
@@ -412,6 +413,15 @@ class TestCrossValidation:
             assert all(col in expected_cols for col in df_cv.columns.tolist())
             df_p = diagnostics.performance_metrics(df_cv)
             assert "coverage" not in df_p.columns
+
+    def test_cross_validation_loaded_model_with_holiday_named_t(self, ts_short, backend):
+        holidays = pd.DataFrame({"ds": ts_short["ds"].iloc[::10], "holiday": "t"})
+        m = Prophet(holidays=holidays, uncertainty_samples=0, stan_backend=backend)
+        m.fit(ts_short)
+        df_cv = diagnostics.cross_validation(
+            model_from_json(model_to_json(m)), horizon="4 days", period="4 days", initial="115 days"
+        )
+        assert not df_cv["yhat"].isna().any()
 
 
 class TestPerformanceMetrics:
