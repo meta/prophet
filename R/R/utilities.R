@@ -47,17 +47,17 @@ regressor_coefficients <- function(m){
     ncol = ncol(betas),
     byrow = TRUE
   )
-  coefs <- betas * y_scale_indicator  / regr_stds
+  coefs <- sweep(betas * y_scale_indicator, 2, regr_stds, "/")
 
   percentiles = c((1 - m$interval.width) / 2, 1 - (1 - m$interval.width) / 2)
-  bounds <- apply(betas, 2, stats::quantile, probs = percentiles)
+  bounds <- apply(coefs, 2, stats::quantile, probs = percentiles)
 
   df <- data.frame(
     regressor = regr_names,
     regressor_mode = regr_modes,
     center = regr_mus,
     coef_lower = bounds[1, ],
-    coef = apply(betas, 2, mean),
+    coef = apply(coefs, 2, mean),
     coef_upper = bounds[2, ],
     stringsAsFactors = FALSE,
     row.names = NULL
