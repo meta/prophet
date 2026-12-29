@@ -834,9 +834,19 @@ def plot_plotly(
         signif_changepoints = m.changepoints[
             np.abs(np.nanmean(m.params['delta'], axis=0)) >= changepoints_threshold
         ]
+        # Read the height off the trend line, since the forecast does not
+        # always have exactly one row per changepoint. Changepoints outside of
+        # the forecast dates are left out.
+        changepoints_trend = np.interp(
+            signif_changepoints.astype('datetime64[ns]').astype(np.int64),
+            fcst['ds'].astype('datetime64[ns]').astype(np.int64),
+            fcst['trend'],
+            left=np.nan,
+            right=np.nan,
+        )
         data.append(go.Scatter(
             x=signif_changepoints,
-            y=fcst.loc[fcst['ds'].isin(signif_changepoints), 'trend'],
+            y=changepoints_trend,
             marker=dict(size=50, symbol='line-ns-open', color=trend_color,
                         line=dict(width=line_width)),
             mode='markers',

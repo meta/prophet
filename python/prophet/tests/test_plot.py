@@ -153,6 +153,29 @@ class TestPlotPlotly:
         assert len(changepoint_traces) == 1
         np.testing.assert_array_equal(pd.to_datetime(changepoint_traces[0].x), m.changepoints)
 
+    @pytest.mark.parametrize("dates", ["missing", "repeated"])
+    def test_changepoints_are_drawn_on_the_trend(self, dates, backend):
+        pytest.importorskip("plotly")
+        t = np.arange(60)
+        df = pd.DataFrame({
+            "ds": pd.date_range("2024-01-01", periods=60),
+            "y": 0.5 * t + np.sin(t),
+        })
+        changepoints = ["2024-01-15", "2024-01-31", "2024-02-15"]
+        m = Prophet(changepoints=changepoints, stan_backend=backend).fit(df)
+        future = m.make_future_dataframe(10)
+        if dates == "missing":
+            future = future[future["ds"] != "2024-01-31"]
+        else:
+            future = pd.concat([future, future[future["ds"] == "2024-01-15"]])
+        fig = plot_plotly(m, m.predict(future), changepoints=True, changepoints_threshold=0)
+
+        marks = [trace for trace in fig.data if trace.mode == "markers" and not trace.name][0]
+        np.testing.assert_array_equal(pd.to_datetime(marks.x), m.changepoints)
+        trend = m.predict(pd.DataFrame({"ds": m.changepoints}))["trend"]
+        # The missing date is read off the line between its neighbours.
+        np.testing.assert_allclose(marks.y, trend, atol=0.05)
+
 
 class TestSeasonalityPlotData:
     def test_matches_seasonal_components(self, model_and_forecast):
