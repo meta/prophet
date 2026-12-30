@@ -4,11 +4,11 @@ Prophet is a procedure for forecasting time series data based on an additive mod
 
 Prophet is [open source software](https://code.facebook.com/projects/>)  released by [Facebook's Core Data Science team ](https://research.fb.com/category/data-science/).
 
-Full documentation and examples available at the homepage: https://facebook.github.io/prophet/
+Full documentation and examples available at the homepage: https://meta.github.io/prophet/
 
 ## Important links
 
-- HTML documentation: https://facebook.github.io/prophet/docs/quick_start.html
+- HTML documentation: https://meta.github.io/prophet/docs/quick_start.html
 - Issue tracker: https://github.com/facebook/prophet/issues
 - Source code repository: https://github.com/facebook/prophet
 - Implementation of Prophet in R: https://cran.r-project.org/package=prophet

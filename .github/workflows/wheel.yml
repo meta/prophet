@@ -47,7 +47,7 @@ jobs:
           key: ${{ runner.os }}-${{ env.OS_VERSION }}-rtools-v1
 
       - name: "Build wheels"
-        uses: pypa/cibuildwheel@v4.2.0
+        uses: pypa/cibuildwheel@v4.3.5
         with:
           package-dir: python
         env:
@@ -104,4 +104,4 @@ jobs:
         find . -name '*.whl' -exec mv '{}' dist/ \;
 
     - name: Upload
-      uses: pypa/gh-action-pypi-publish@v1.13.0
+      uses: pypa/gh-action-pypi-publish@v1.14.3
