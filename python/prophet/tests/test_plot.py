@@ -12,6 +12,7 @@ from prophet import Prophet
 from prophet.plot import (
     _forecast_component_plot_data,
     _seasonality_plot_data,
+    add_changepoints_to_plot,
     get_forecast_component_plotly_props,
     get_seasonality_plotly_props,
     plot_forecast_component,
@@ -152,6 +153,21 @@ class TestPlotPlotly:
         changepoint_traces = [trace for trace in fig.data if trace.mode == "markers" and not trace.name]
         assert len(changepoint_traces) == 1
         np.testing.assert_array_equal(pd.to_datetime(changepoint_traces[0].x), m.changepoints)
+
+
+@pytest.mark.parametrize("threshold, n_marked", [(0.01, 1), (1.0, 0)])
+def test_single_changepoint_after_mcmc(daily_univariate_ts, backend, threshold, n_marked):
+    pytest.importorskip("plotly")
+    m = Prophet(stan_backend=backend, n_changepoints=1, uncertainty_samples=0)
+    m.fit(daily_univariate_ts)
+    fcst = m.predict()
+    # With one changepoint, MCMC sampling stores delta with shape (n_samples,).
+    m.params["delta"] = np.array([0.4, 0.6])
+    ax = m.plot(fcst).gca()
+    assert len(add_changepoints_to_plot(ax, m, fcst, threshold=threshold, trend=False)) == n_marked
+    fig = plot_plotly(m, fcst, changepoints=True, changepoints_threshold=threshold)
+    changepoint_trace = next(trace for trace in fig.data if trace.mode == "markers" and not trace.name)
+    assert len(changepoint_trace.x) == n_marked
 
 
 class TestSeasonalityPlotData:
