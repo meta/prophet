@@ -52,7 +52,7 @@ def make_holidays_df(
     year_list: list[int],
     country: str,
     province: str | None = None,
-    state: str | None = None,  # unused
+    state: str | None = None,
 ) -> pd.DataFrame:
     """Make dataframe of holidays for given years and countries
 
@@ -60,15 +60,23 @@ def make_holidays_df(
     ----------
     year_list: a list of years
     country: country name
-    province: province name
+    province: province, state or other subdivision of the country, such as
+        'NSW' or 'CA'
+    state: same as province, kept for backward compatibility
 
     Returns
     -------
     Dataframe with 'ds' and 'holiday', which can directly feed
     to 'holidays' params in Prophet
     """
+    if province and state and province != state:
+        raise ValueError(
+            f"province={province!r} and state={state!r} conflict; pass only one of them"
+        )
     country_holidays = get_country_holidays_class(country)
-    holidays = country_holidays(expand=False, language="en_US", subdiv=province, years=year_list)
+    holidays = country_holidays(
+        expand=False, language="en_US", subdiv=province or state, years=year_list
+    )
 
     holidays_df = pd.DataFrame(
         [(date, holidays.get_list(date)) for date in holidays],
