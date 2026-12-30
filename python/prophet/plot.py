@@ -616,7 +616,7 @@ def add_changepoints_to_plot(
     
     assert m.changepoints is not None
     signif_changepoints = m.changepoints[
-        np.abs(np.nanmean(m.params['delta'], axis=0)) >= threshold
+        np.atleast_1d(np.abs(np.nanmean(m.params['delta'], axis=0))) >= threshold
     ] if len(m.changepoints) > 0 else []
     for cp in signif_changepoints:
         # Matplotlib stubs type axvline x as float; pandas Timestamp is accepted at runtime.
@@ -832,7 +832,7 @@ def plot_plotly(
     assert m.changepoints is not None
     if changepoints and len(m.changepoints) > 0:
         signif_changepoints = m.changepoints[
-            np.abs(np.nanmean(m.params['delta'], axis=0)) >= changepoints_threshold
+            np.atleast_1d(np.abs(np.nanmean(m.params['delta'], axis=0))) >= changepoints_threshold
         ]
         data.append(go.Scatter(
             x=signif_changepoints,

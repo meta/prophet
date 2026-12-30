@@ -2147,7 +2147,7 @@ class Prophet:
         n_row: int = 1,
         single_diff: float | None = None,
     ) -> tuple[
-        np.ndarray[tuple[int], np.dtype[np.float64]],
+        np.ndarray[tuple[int, int], np.dtype[np.float64]],
         np.ndarray[tuple[int], np.dtype[np.float64]],
     ]:
         """
