@@ -173,6 +173,78 @@ class TestSerialize:
         future["extra"] = np.linspace(20, 22, 5)
         m2.predict(future)
 
+    def test_serialize_numpy_scalar_arguments(self, daily_univariate_ts, backend):
+        # Settings read from numpy arrays or dataframe rows, e.g. after a
+        # hyperparameter search, arrive as numpy scalars
+        df = daily_univariate_ts.head(daily_univariate_ts.shape[0] - 30).copy()
+        df["extra"] = np.arange(df.shape[0]) % 7
+        m = Prophet(
+            n_changepoints=np.int64(10),
+            changepoint_range=np.float32(0.9),
+            yearly_seasonality=np.int64(4),
+            weekly_seasonality=np.bool_(True),
+            daily_seasonality=np.bool_(False),
+            mcmc_samples=np.int64(0),
+            interval_width=np.float32(0.8),
+            uncertainty_samples=np.int64(100),
+            stan_backend=backend,
+        )
+        m.add_seasonality(
+            name="monthly", period=np.float64(30.5), fourier_order=np.int64(5)
+        )
+        m.add_regressor("extra", prior_scale=np.int64(1), standardize=np.bool_(True))
+        settings = [
+            m.n_changepoints,
+            m.changepoint_range,
+            m.yearly_seasonality,
+            m.weekly_seasonality,
+            m.daily_seasonality,
+            m.mcmc_samples,
+            m.interval_width,
+            m.uncertainty_samples,
+            m.seasonalities["monthly"]["period"],
+            m.seasonalities["monthly"]["fourier_order"],
+            m.extra_regressors["extra"]["prior_scale"],
+            m.extra_regressors["extra"]["standardize"],
+        ]
+        assert not any(isinstance(value, np.generic) for value in settings)
+        m.fit(df, iter=np.int64(10000))
+        assert m.seasonalities["weekly"]["fourier_order"] == 3
+        assert not isinstance(m.fit_kwargs["iter"], np.generic)
+
+        m2 = model_from_json(model_to_json(m))
+
+        assert m2.n_changepoints == 10
+        assert m2.uncertainty_samples == 100
+        assert m2.seasonalities["monthly"]["fourier_order"] == 5
+        assert m2.extra_regressors["extra"]["prior_scale"] == 1
+        assert m2.fit_kwargs["iter"] == 10000
+
+        future = m.make_future_dataframe(5)
+        future["extra"] = np.arange(future.shape[0]) % 7
+        fcst = m.predict(future)
+        fcst2 = m2.predict(future)
+        assert np.array_equal(fcst["yhat"].values, fcst2["yhat"].values)
+
+    @pytest.mark.parametrize("growth", ["linear", "logistic"])
+    def test_serialize_minmax_scaling_integer_y(
+        self, daily_univariate_ts, backend, growth
+    ):
+        df = daily_univariate_ts.copy()
+        df["y"] = df["y"].round().astype("int64")
+        df["cap"] = df["y"].max() + 5
+        df["floor"] = 0
+        m = Prophet(
+            growth=growth, scaling="minmax", uncertainty_samples=0, stan_backend=backend
+        )
+        m.fit(df)
+        assert not isinstance(m.y_min, np.generic)
+
+        m2 = model_from_json(model_to_json(m))
+
+        assert m2.y_min == m.y_min
+        assert m2.y_scale == m.y_scale
+
     def test_backwards_compatibility(self):
         old_versions = {
             "0.6.1.dev0": (29.3669923968994, "fb"),

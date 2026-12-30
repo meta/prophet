@@ -510,6 +510,12 @@ class TestProphetTrendComponent:
         with pytest.raises(ValueError, match="changepoint_range"):
             Prophet(changepoint_range=date_range, stan_backend=backend)
 
+    def test_numpy_scalar_changepoint_range(self, backend):
+        for value in [np.float32(0.9), np.int64(1)]:
+            m = Prophet(changepoint_range=value, stan_backend=backend)
+            assert m.changepoint_range == value
+            assert not isinstance(m.changepoint_range, np.generic)
+
     def test_get_zero_changepoints(self, daily_univariate_ts, backend):
         train, _ = train_test_split(daily_univariate_ts, daily_univariate_ts.shape[0] // 2)
         m = Prophet(n_changepoints=0, stan_backend=backend)
@@ -1273,6 +1279,21 @@ class TestProphetRegressors:
         np.random.seed(0)
         fcst_ds_index = m.predict(future.set_index("ds", drop=False))
         pd.testing.assert_frame_equal(fcst_ds_index, fcst)
+
+    def test_add_regressor_numpy_scalars(self, backend):
+        m = Prophet(stan_backend=backend)
+        m.add_regressor(
+            "extra",
+            prior_scale=np.float32(0.5),
+            standardize=np.bool_(True),
+            regressor_predictor={"n_changepoints": np.int64(3)},
+        )
+        props = m.extra_regressors["extra"]
+        assert props["prior_scale"] == 0.5
+        assert not isinstance(props["prior_scale"], np.generic)
+        assert props["standardize"] is True
+        assert props["predictor_spec"] == {"n_changepoints": 3}
+        assert not isinstance(props["predictor_spec"]["n_changepoints"], np.generic)
 
 
 class TestProphetWarmStart:
