@@ -308,6 +308,7 @@ class Prophet:
         check_holidays: bool = True,
         check_seasonalities: bool = True,
         check_regressors: bool = True,
+        is_input_column: bool = False,
     ) -> None:
         """Validates the name of a seasonality, holiday, or regressor.
 
@@ -317,6 +318,8 @@ class Prophet:
         check_holidays: bool check if name already used for holiday
         check_seasonalities: bool check if name already used for seasonality
         check_regressors: bool check if name already used for regressor
+        is_input_column: bool name is a column of the input dataframe, so it
+            cannot be the time column 't' that setup_dataframe adds
         """
         if '_delim_' in name:
             raise ValueError('Name cannot contain "_delim_"')
@@ -331,6 +334,8 @@ class Prophet:
         reserved_names.extend(rn_u)
         reserved_names.extend([
             'ds', 'y', 'cap', 'floor', 'y_scaled', 'cap_scaled'])
+        if is_input_column:
+            reserved_names.append('t')
         if name in reserved_names:
             raise ValueError(
                 'Name {name!r} is reserved.'.format(name=name)
@@ -782,7 +787,7 @@ class Prophet:
         if self.history is not None:
             raise Exception(
                 "Regressors must be added prior to model fitting.")
-        self.validate_column_name(name, check_regressors=False)
+        self.validate_column_name(name, check_regressors=False, is_input_column=True)
         if prior_scale is None:
             prior_scale = float(self.holidays_prior_scale)
         if mode is None:
@@ -963,7 +968,7 @@ class Prophet:
         if mode not in ['additive', 'multiplicative']:
             raise ValueError('mode must be "additive" or "multiplicative"')
         if condition_name is not None:
-            self.validate_column_name(condition_name)
+            self.validate_column_name(condition_name, is_input_column=True)
         self.seasonalities[name] = {
             'period': period,
             'fourier_order': fourier_order,

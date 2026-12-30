@@ -800,6 +800,22 @@ class TestProphetCustomSeasonalComponent:
             m.add_seasonality(name="trend", period=30, fourier_order=5)
         m.add_seasonality(name="weekly", period=30, fourier_order=5)
 
+    @pytest.mark.parametrize("name", ["floor", "t", "y_scaled", "cap_scaled"])
+    def test_setup_dataframe_columns_are_reserved(self, name, backend):
+        """setup_dataframe writes these columns, so a user column cannot have the same name."""
+        m = Prophet(stan_backend=backend)
+        with pytest.raises(ValueError, match="is reserved"):
+            m.add_regressor(name)
+        with pytest.raises(ValueError, match="is reserved"):
+            m.add_seasonality(name="monthly", period=30, fourier_order=5, condition_name=name)
+
+    def test_seasonality_and_holiday_can_be_named_t(self, backend):
+        """These names are not columns of the input dataframe."""
+        holidays = pd.DataFrame({"ds": ["2017-01-02"], "holiday": ["t"]})
+        assert "t" in Prophet(holidays=holidays, stan_backend=backend).holidays["holiday"].values
+        m = Prophet(stan_backend=backend).add_seasonality(name="t", period=30, fourier_order=5)
+        assert "t" in m.seasonalities
+
     def test_custom_fourier_order(self, backend):
         """Fourier order cannot be <= 0"""
         m = Prophet(stan_backend=backend)
