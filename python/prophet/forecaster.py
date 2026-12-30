@@ -32,6 +32,14 @@ logger: logging.Logger = logging.getLogger('prophet')
 logger.setLevel(logging.INFO)
 NANOSECONDS_TO_SECONDS = 1000 * 1000 * 1000
 
+
+def _to_builtin(value: Any) -> Any:
+    """Return a numpy scalar, such as np.int64(25), as the matching Python type."""
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
 class Prophet:
     """Prophet forecaster.
 
@@ -158,13 +166,13 @@ class Prophet:
             self.specified_changepoints = True
         else:
             self.changepoints = changepoints
-            self.n_changepoints = n_changepoints
+            self.n_changepoints = _to_builtin(n_changepoints)
             self.specified_changepoints = False
 
-        self.changepoint_range = changepoint_range
-        self.yearly_seasonality = yearly_seasonality
-        self.weekly_seasonality = weekly_seasonality
-        self.daily_seasonality = daily_seasonality
+        self.changepoint_range = _to_builtin(changepoint_range)
+        self.yearly_seasonality = _to_builtin(yearly_seasonality)
+        self.weekly_seasonality = _to_builtin(weekly_seasonality)
+        self.daily_seasonality = _to_builtin(daily_seasonality)
         self.holidays = holidays
 
         self.seasonality_mode = seasonality_mode
@@ -174,9 +182,9 @@ class Prophet:
         self.changepoint_prior_scale = float(changepoint_prior_scale)
         self.holidays_prior_scale = float(holidays_prior_scale)
 
-        self.mcmc_samples = mcmc_samples
-        self.interval_width = interval_width
-        self.uncertainty_samples = uncertainty_samples
+        self.mcmc_samples = _to_builtin(mcmc_samples)
+        self.interval_width = _to_builtin(interval_width)
+        self.uncertainty_samples = _to_builtin(uncertainty_samples)
         if scaling not in ("absmax", "minmax"):
             raise ValueError("scaling must be one of 'absmax' or 'minmax'")
         self.scaling = scaling
@@ -468,14 +476,14 @@ class Prophet:
                 self.y_min = float((df['y'] - df['floor']).abs().min())
                 self.y_scale = float((df['y'] - df['floor']).abs().max())
             elif self.scaling == "minmax":
-                self.y_min = df['floor'].min()
+                self.y_min = float(df['floor'].min())
                 self.y_scale = float(df['cap'].max() - self.y_min)
         else:
             if self.scaling == "absmax":
                 self.y_min = 0.
                 self.y_scale = float((df['y']).abs().max())
             elif self.scaling == "minmax":
-                self.y_min = df['y'].min()
+                self.y_min = float(df['y'].min())
                 self.y_scale =  float(df['y'].max() - self.y_min)
         if self.y_scale == 0:
             self.y_scale = 1.0
@@ -794,13 +802,16 @@ class Prophet:
         predictor_spec = None
         if regressor_predictor:
             if isinstance(regressor_predictor, dict):
-                predictor_spec = deepcopy(regressor_predictor)
+                predictor_spec = {
+                    key: _to_builtin(value)
+                    for key, value in deepcopy(regressor_predictor).items()
+                }
             else:
                 # Truthy non-dict values (typically True) use default Prophet params.
                 predictor_spec = {}
         self.extra_regressors[name] = {
-            'prior_scale': prior_scale,
-            'standardize': standardize,
+            'prior_scale': _to_builtin(prior_scale),
+            'standardize': _to_builtin(standardize),
             'mu': 0.,
             'std': 1.,
             'mode': mode,
@@ -965,8 +976,8 @@ class Prophet:
         if condition_name is not None:
             self.validate_column_name(condition_name)
         self.seasonalities[name] = {
-            'period': period,
-            'fourier_order': fourier_order,
+            'period': _to_builtin(period),
+            'fourier_order': _to_builtin(fourier_order),
             'prior_scale': ps,
             'mode': mode,
             'condition_name': condition_name,
@@ -1438,7 +1449,9 @@ class Prophet:
             self.make_all_seasonality_features(self.history))
         self.train_component_cols = component_cols
         self.component_modes = modes
-        self.fit_kwargs = deepcopy(kwargs)
+        self.fit_kwargs = {
+            key: _to_builtin(value) for key, value in deepcopy(kwargs).items()
+        }
 
         self.set_changepoints()
 
