@@ -1629,9 +1629,22 @@ class Prophet:
         -------
         Vector y(t).
         """
-        deltas_t = (changepoint_ts[None, :] <= t[..., None]) * deltas
-        k_t = deltas_t.sum(axis=1) + k
-        m_t = (deltas_t * -changepoint_ts).sum(axis=1) + m
+        # Fitted and simulated changepoints are already ordered. Keep
+        # direct calls with unsorted times and their deltas aligned too.
+        if np.any(changepoint_ts[1:] < changepoint_ts[:-1]):
+            order = np.argsort(changepoint_ts, kind="stable")
+            changepoint_ts = changepoint_ts[order]
+            deltas = deltas[order]
+
+        # Each time uses a prefix of slope and offset changes. Include
+        # all changes at t without building a times-by-changepoints matrix.
+        active = np.searchsorted(changepoint_ts, t, side="right")
+        # Small slope increments can round away in a low-precision running sum.
+        dtype = np.result_type(changepoint_ts, deltas, np.float64)
+        deltas = deltas.astype(dtype, copy=False)
+        changepoint_ts = changepoint_ts.astype(dtype, copy=False)
+        k_t = np.concatenate(([0.0], np.cumsum(deltas)))[active] + k
+        m_t = np.concatenate(([0.0], np.cumsum(-changepoint_ts * deltas)))[active] + m
         return k_t * t + m_t
 
     @staticmethod

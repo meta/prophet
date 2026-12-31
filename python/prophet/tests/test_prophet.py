@@ -386,6 +386,35 @@ class TestProphetTrendComponent:
         y = model.piecewise_linear(t, deltas, k, m, changepoint_ts)
         assert (y - y_true).sum() == 0.0
 
+    def test_piecewise_linear_unordered_and_repeated_changes(self):
+        t = np.array([6., 1., 3., 2., 4., 0.])
+        changes = np.array([3., 1., 3.])
+        deltas = np.array([0.5, -1., 0.25])
+        expected = 2 * t + 1
+        for change, delta in zip(changes, deltas):
+            expected += np.maximum(t - change, 0) * delta
+
+        actual = Prophet.piecewise_linear(t, deltas, 2., 1., changes)
+        np.testing.assert_allclose(actual, expected)
+
+    @pytest.mark.parametrize("dtype, step", [(np.float32, 2. ** -25), (np.float16, 2. ** -12)])
+    def test_piecewise_linear_keeps_small_slope_changes(self, dtype, step):
+        changes = np.linspace(0, 0.9, 128, dtype=dtype)
+        deltas = np.full(128, step, dtype=dtype)
+        deltas[0] = 1.
+        t = np.array([1.], dtype=dtype)
+
+        # The first change cancels the initial slope. Each remaining change
+        # is too small to increment 1 in the input dtype.
+        expected = step * np.sum(1. - changes[1:].astype(np.float64))
+        actual = Prophet.piecewise_linear(t, deltas, -1., 0., changes)
+        np.testing.assert_allclose(actual, [expected], rtol=1e-10)
+
+    def test_piecewise_linear_without_changes(self):
+        t = np.array([2., 0., 1.])
+        actual = Prophet.piecewise_linear(t, np.array([]), 2., 1., np.array([]))
+        np.testing.assert_array_equal(actual, 2 * t + 1)
+
     def test_piecewise_logistic(self, backend):
         model = Prophet(stan_backend=backend)
 
