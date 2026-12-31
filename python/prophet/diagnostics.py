@@ -184,12 +184,12 @@ def cross_validation(
         mu, std = props['mu'], props['std']
         if mu == 0 and std == 1:
             continue
-        scaled = df[name]
-        df[name] = scaled * std + mu
-        # Recover exact 0s and 1s for binary detection, even with float32 inputs.
-        binary = (pd.Series([0, 1], dtype=scaled.dtype) - mu) / std
-        for value, encoded in enumerate(binary):
-            df.loc[scaled == encoded, name] = value
+        df[name] = df[name] * std + mu
+        # Recover exact 0s and 1s for binary detection. The tolerance covers float32
+        # rounding (mu) and the 10 decimal places kept in saved models (std).
+        binary = (df[name] > 0.5).astype(df[name].dtype)
+        is_binary = np.isclose(df[name], binary, rtol=1e-6, atol=1e-6 * abs(mu) + 1e-9 * std)
+        df[name] = df[name].mask(is_binary, binary)
 
     horizon = pd.Timedelta(horizon)
     predict_columns = ['ds', 'yhat']

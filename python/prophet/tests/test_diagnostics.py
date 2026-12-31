@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from prophet import Prophet, diagnostics
+from prophet.serialize import model_from_json, model_to_json
 
 
 @pytest.fixture(scope="module")
@@ -279,11 +280,13 @@ class TestCrossValidation:
         df_merged = pd.merge(df_cv, ts_short, "left", on="ds")
         assert np.sum((df_merged["y_x"] - df_merged["y_y"]) ** 2) == pytest.approx(0.0)
 
+    @pytest.mark.parametrize("saved", [False, True])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
     @pytest.mark.parametrize("standardize", ["auto", True, False])
-    def test_cross_validation_regressor_scaling(self, standardize, backend):
+    def test_cross_validation_regressor_scaling(self, standardize, dtype, saved, backend):
         # The regressor is constant, then binary, then non-binary as the window grows.
         i = np.arange(44)
-        x = np.zeros(len(i), dtype=np.float32)
+        x = np.zeros(len(i), dtype=dtype)
         x[20], x[40] = 1, 2
         df = pd.DataFrame({
             "ds": pd.date_range("2020-01-01", periods=len(i)),
@@ -300,6 +303,8 @@ class TestCrossValidation:
             return model.fit(history, seed=4321)
 
         m = fit_model(df)
+        if saved:
+            m = model_from_json(model_to_json(m))
         history = m.history.copy()
         cutoffs = df["ds"].iloc[[19, 39, 40]].tolist()
         cv = diagnostics.cross_validation(
