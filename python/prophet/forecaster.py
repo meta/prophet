@@ -1639,6 +1639,10 @@ class Prophet:
         # Each time uses a prefix of slope and offset changes. Include
         # all changes at t without building a times-by-changepoints matrix.
         active = np.searchsorted(changepoint_ts, t, side="right")
+        # Small slope increments can round away in a low-precision running sum.
+        dtype = np.result_type(changepoint_ts, deltas, np.float64)
+        deltas = deltas.astype(dtype, copy=False)
+        changepoint_ts = changepoint_ts.astype(dtype, copy=False)
         k_t = np.concatenate(([0.0], np.cumsum(deltas)))[active] + k
         m_t = np.concatenate(([0.0], np.cumsum(-changepoint_ts * deltas)))[active] + m
         return k_t * t + m_t

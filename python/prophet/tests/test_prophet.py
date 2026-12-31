@@ -397,6 +397,19 @@ class TestProphetTrendComponent:
         actual = Prophet.piecewise_linear(t, deltas, 2., 1., changes)
         np.testing.assert_allclose(actual, expected)
 
+    @pytest.mark.parametrize("dtype, step", [(np.float32, 2. ** -25), (np.float16, 2. ** -12)])
+    def test_piecewise_linear_keeps_small_slope_changes(self, dtype, step):
+        changes = np.linspace(0, 0.9, 128, dtype=dtype)
+        deltas = np.full(128, step, dtype=dtype)
+        deltas[0] = 1.
+        t = np.array([1.], dtype=dtype)
+
+        # The first change cancels the initial slope. Each remaining change
+        # is too small to increment 1 in the input dtype.
+        expected = step * np.sum(1. - changes[1:].astype(np.float64))
+        actual = Prophet.piecewise_linear(t, deltas, -1., 0., changes)
+        np.testing.assert_allclose(actual, [expected], rtol=1e-10)
+
     def test_piecewise_linear_without_changes(self):
         t = np.array([2., 0., 1.])
         actual = Prophet.piecewise_linear(t, np.array([]), 2., 1., np.array([]))
