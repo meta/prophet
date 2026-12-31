@@ -386,6 +386,22 @@ class TestProphetTrendComponent:
         y = model.piecewise_linear(t, deltas, k, m, changepoint_ts)
         assert (y - y_true).sum() == 0.0
 
+    def test_piecewise_linear_unordered_and_repeated_changes(self):
+        t = np.array([6., 1., 3., 2., 4., 0.])
+        changes = np.array([3., 1., 3.])
+        deltas = np.array([0.5, -1., 0.25])
+        expected = 2 * t + 1
+        for change, delta in zip(changes, deltas):
+            expected += np.maximum(t - change, 0) * delta
+
+        actual = Prophet.piecewise_linear(t, deltas, 2., 1., changes)
+        np.testing.assert_allclose(actual, expected)
+
+    def test_piecewise_linear_without_changes(self):
+        t = np.array([2., 0., 1.])
+        actual = Prophet.piecewise_linear(t, np.array([]), 2., 1., np.array([]))
+        np.testing.assert_array_equal(actual, 2 * t + 1)
+
     def test_piecewise_logistic(self, backend):
         model = Prophet(stan_backend=backend)
 
