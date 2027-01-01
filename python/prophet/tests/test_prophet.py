@@ -3,6 +3,8 @@
 # This source code is licensed under the MIT license found in the
 # LICENSE file in the root directory of this source tree.
 
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -169,6 +171,29 @@ class TestProphetFitPredictDefault:
         forecaster = Prophet(stan_backend=backend).fit(train)
         for par in ["k", "m", "sigma_obs"]:
             assert forecaster.params[par].shape == (1, 1)
+
+    @pytest.mark.parametrize("missing", [False, True])
+    def test_prediction_interval_quantiles(self, backend, monkeypatch, missing):
+        """Compute both bounds together for each sample matrix, including bad draws."""
+        model = Prophet(stan_backend=backend, interval_width=0.5)
+        samples = {
+            "yhat": np.array([[4, 2, 3, 1], [6, 4, 8, 2]], dtype=float),
+            "trend": np.array([[5, 5, 5, 5], [3, 1, 5, 7]], dtype=float),
+        }
+        if missing:
+            samples["yhat"][0, 2] = np.nan
+        monkeypatch.setattr(model, "sample_posterior_predictive", lambda *args: samples)
+        with patch.object(model, "percentile", wraps=model.percentile) as percentile:
+            intervals = model.predict_uncertainty(
+                pd.DataFrame(index=range(2)), vectorized=True
+            )
+
+        for name, draws in samples.items():
+            for bound, q in [("lower", 25), ("upper", 75)]:
+                np.testing.assert_allclose(
+                    intervals[f"{name}_{bound}"], np.nanpercentile(draws, q, axis=1)
+                )
+        assert percentile.call_count == len(samples)
 
     def test_fit_predict_uncertainty_disabled(self, daily_univariate_ts, backend):
         test_days = daily_univariate_ts.shape[0] // 2

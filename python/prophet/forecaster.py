@@ -1759,9 +1759,9 @@ class Prophet:
             data[component] = np.nanmean(comp, axis=1)
             if self.uncertainty_samples:
                 # pyrefly:ignore[unbound-name]
-                data[component + '_lower'] = self.percentile(comp, lower_p, axis=1)
-                # pyrefly:ignore[unbound-name]
-                data[component + '_upper'] = self.percentile(comp, upper_p, axis=1)
+                lower, upper = self.percentile(comp, [lower_p, upper_p], axis=1)
+                data[component + '_lower'] = lower
+                data[component + '_upper'] = upper
         return pd.DataFrame(data)
 
     def predict_uncertainty(
@@ -1790,10 +1790,10 @@ class Prophet:
 
         series = {}
         for key in ['yhat', 'trend']:
-            series['{}_lower'.format(key)] = self.percentile(
-                sim_values[key], lower_p, axis=1)
-            series['{}_upper'.format(key)] = self.percentile(
-                sim_values[key], upper_p, axis=1)
+            # Share the NaN check and partition between both interval bounds.
+            lower, upper = self.percentile(sim_values[key], [lower_p, upper_p], axis=1)
+            series['{}_lower'.format(key)] = lower
+            series['{}_upper'.format(key)] = upper
 
         return pd.DataFrame(series)
 
