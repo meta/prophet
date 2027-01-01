@@ -140,6 +140,22 @@ class TestSerialize:
         fcst2 = m2.predict(test)
         assert np.array_equal(fcst["yhat"].values, fcst2["yhat"].values)
 
+    @pytest.mark.parametrize(
+        "names", [["618", "1111"], ["007", "008"], ["2023-06-18", "2023-11-11"]]
+    )
+    def test_serialize_holiday_names(self, daily_univariate_ts, backend, names):
+        holidays = pd.DataFrame(
+            {"ds": pd.to_datetime(["2012-06-18", "2012-11-12"]), "holiday": names}
+        )
+        m = Prophet(holidays=holidays, uncertainty_samples=0, stan_backend=backend)
+        m.fit(daily_univariate_ts)
+
+        m2 = model_from_json(model_to_json(m))
+
+        assert m2.train_holiday_names.tolist() == names
+        future = m.make_future_dataframe(2)
+        assert np.array_equal(m.predict(future)["yhat"], m2.predict(future)["yhat"])
+
     def test_serialize_model_with_regressor_predictor(self, tmp_path, backend):
         df = pd.DataFrame(
             {
