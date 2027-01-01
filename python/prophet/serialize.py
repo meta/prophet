@@ -179,7 +179,12 @@ def model_from_dict(model_dict: dict[str, Any]) -> Prophet:
         if model_dict[attribute] is None:
             setattr(model, attribute, None)
         else:
-            s = pd.read_json(StringIO(model_dict[attribute]), typ='series', orient='split')
+            # Holiday names are text, even if they look like numbers or dates.
+            infer = attribute != 'train_holiday_names'
+            s = pd.read_json(
+                StringIO(model_dict[attribute]), typ='series', orient='split',
+                dtype=infer, convert_dates=infer,
+            )
             if s.name == 'ds':
                 if len(s) == 0:
                     s = pd.to_datetime(s)
