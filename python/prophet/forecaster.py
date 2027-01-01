@@ -424,6 +424,8 @@ class Prophet:
         if self.logistic_floor:
             if 'floor' not in df:
                 raise ValueError('Expected column "floor".')
+            if df['floor'].isnull().any():
+                raise ValueError("Found NaN in column 'floor'")
         else:
             if self.scaling == "absmax":
                 df['floor'] = 0.
@@ -435,6 +437,8 @@ class Prophet:
                     'Capacities must be supplied for logistic growth in '
                     'column "cap"'
                 )
+            if df['cap'].isnull().any():
+                raise ValueError("Found NaN in column 'cap'")
             if (df['cap'] <= df['floor']).any():
                 raise ValueError(
                     'cap must be greater than floor (which defaults to 0).'
