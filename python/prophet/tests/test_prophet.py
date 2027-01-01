@@ -247,6 +247,34 @@ class TestProphetDataPrep:
         # Check that the scaling is the same
         assert m2.history['y_scaled'].mean() == m.history['y_scaled'].mean()
 
+    @pytest.mark.parametrize("column", ["cap", "floor"])
+    @pytest.mark.parametrize("scaling", ["absmax", "minmax"])
+    def test_logistic_nan_fit(self, daily_univariate_ts, backend, column, scaling):
+        train = daily_univariate_ts.head(20).assign(cap=80.0, floor=10.0)
+        train.loc[0, column] = np.nan
+        m = Prophet(growth="logistic", scaling=scaling, stan_backend=backend)
+        with pytest.raises(ValueError, match=f"Found NaN in column '{column}'"):
+            m.fit(train)
+
+    @pytest.mark.parametrize("column", ["cap", "floor"])
+    def test_logistic_nan_predict(self, daily_univariate_ts, backend, column):
+        train = daily_univariate_ts.head(20).assign(cap=80.0, floor=10.0)
+        m = Prophet(growth="logistic", stan_backend=backend).fit(train)
+        future = m.make_future_dataframe(periods=1).assign(cap=80.0, floor=10.0)
+        future[column] = train[column]  # Has no value for the last row
+        with pytest.raises(ValueError, match=f"Found NaN in column '{column}'"):
+            m.predict(future)
+
+    def test_nan_in_unused_columns(self, daily_univariate_ts, backend):
+        train = daily_univariate_ts.head(20).assign(cap=80.0)
+        future = train[["ds", "cap"]].assign(floor=np.nan)
+        # A floor is only used if the model was fit with one
+        m = Prophet(growth="logistic", stan_backend=backend).fit(train)
+        assert m.predict(future)["yhat"].notnull().all()
+        # Linear growth uses neither
+        m = Prophet(stan_backend=backend).fit(train)
+        assert m.predict(future.assign(cap=np.nan))["yhat"].notnull().all()
+
     def test_make_future_dataframe(self, daily_univariate_ts, backend):
         train = daily_univariate_ts.head(468 // 2)
         forecaster = Prophet(stan_backend=backend)
